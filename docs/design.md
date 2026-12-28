@@ -79,3 +79,12 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **A two-color card may use what either color may, and must use something from each.** If one of its colors could make the card alone, it is a one-color card, and a test says so.
 - **A two-color deck gives up its colors' first heroes.** It gets the cards of two colors but neither one-color hero's ability, which is what those colors' cards were tuned around. That is the price of covering one color's weakness with the other.
 
+## Owning cards
+- **Ready-made decks are always playable; ownership limits only what the builder can use.** A new player has to be able to play, and earn, before owning anything, and the ready-made decks are also the opponents.
+- **Every match pays, a loss included.** Gold is the only way to get cards, so a losing streak must still move the collection forward.
+- **Gold is earned by playing and nothing else.** There is no purchase of gold or packs with money.
+- **A pack does not repeat a finished card while its rarity has another to find.** Rarity is rolled first and the card is drawn from the ones still missing copies, so a pack always adds to the collection until a rarity is complete. Only then does a card turn into gold.
+- **Rarity is how hard a card is to find, not how strong it is.** The stat budget and color rules apply the same at every rarity.
+- **The builder opens on what the player owns.** Unowned cards sit on their own tab, shown without controls, so the list being built from is never mixed with cards that can't be added.
+- **Saved decks and the profile carry a format version and drop what they can't trust** (a card that no longer exists, a hero that is gone, a count out of range) without guessing a replacement. A deck left short by that opens in the builder to be finished.
+

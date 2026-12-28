@@ -1,9 +1,8 @@
-// The browser UI: a deck picker, the opening-hand redraw, then one match against the AI. The player
+// The browser UI: a deck picker (with the deck builder in builder.ts), the opening-hand redraw, then one match against the AI. The player
 // is always player 0. The whole screen is redrawn from the game state after every action; taps are
 // read from data-act.
 import { AI_STYLES, chooseAction } from '../game/ai';
-import { colorsOf } from '../game/colors';
-import { DECKS, KEYWORD_NAMES, KEYWORD_RULES, STUN_RULE, TYPE_NAMES, card, cardText, effectsText, hero, abilityText } from '../game/content';
+import { DECKS, KEYWORD_NAMES, KEYWORD_RULES, STUN_RULE, TYPE_NAMES, abilityText, card, cardText, effectsText, hero } from '../game/content';
 import {
   activateTargets,
   applyAction,
@@ -22,7 +21,10 @@ import {
   spendable,
   unitAttack,
 } from '../game/engine';
-import type { Ability, Action, Artifact, CardDef, Faction, GameState, PlayerId, Target, Unit } from '../game/types';
+import type { Ability, Action, Artifact, CardDef, DeckDef, GameState, PlayerId, Target, Unit } from '../game/types';
+import { builderInput, builderOpen, builderTap, renderBuilder, renderSavedDecks } from './builder';
+import { colorClasses, colorNames, esc, shortText } from './common';
+import { renderShop, renderWallet, rewardMatch, shopIsOpen, shopTap } from './profile';
 
 const ME: PlayerId = 0;
 const AI: PlayerId = 1;
@@ -39,6 +41,8 @@ type Selection =
 let game: GameState | null = null;
 let selection: Selection | null = null;
 let aiStyle = AI_STYLES.red!;
+/** Gold paid for the match on screen, once it has ended. Null until then, so it is paid once. */
+let reward: number | null = null;
 /** My units picked to attack with, before the attack is declared. */
 const attackPick = new Set<number>();
 /** My blocks so far: blocker uid to attacker uid. */
@@ -48,7 +52,6 @@ let blockFrom: number | null = null;
 const mulliganPick = new Set<number>();
 
 const app = document.getElementById('app')!;
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const myMain = () => game !== null && game.winner === null && game.phase === 'main' && game.active === ME;
 const myBlock = () => game !== null && game.winner === null && game.phase === 'block' && decider(game) === ME;
 
@@ -60,11 +63,12 @@ function clearPicks(): void {
   mulliganPick.clear();
 }
 
-function startMatch(myDeck: string): void {
+function startMatch(myDeck: string | DeckDef): void {
   const others = Object.keys(DECKS).filter((id) => id !== myDeck);
   const theirDeck = others[Math.floor(Math.random() * others.length)] ?? myDeck;
   game = createGame([myDeck, theirDeck], (Math.random() * 2 ** 31) | 0);
   aiStyle = AI_STYLES[hero(game.players[AI].heroId).faction] ?? AI_STYLES.red!;
+  reward = null;
   clearPicks();
   render();
 }
@@ -144,6 +148,12 @@ function tapGo(): void {
 app.addEventListener('click', (event) => {
   const el = (event.target as HTMLElement).closest<HTMLElement>('[data-act]');
   const data = el?.dataset ?? {};
+  if (!game) {
+    if (shopTap(data.act)) return render();
+    const built = builderTap(data);
+    if (typeof built === 'object') return startMatch(built);
+    if (built) return render();
+  }
   switch (data.act) {
     case 'pick-deck':
       startMatch(data.deck!);
@@ -221,23 +231,11 @@ function renderPicker(): string {
       </button>`;
     })
     .join('');
-  return `<div class="picker"><h1>Choose your deck</h1>${decks}<p class="hint">You play against one of the other decks, picked at random.</p></div>`;
+  return `<div class="picker"><h1>Choose your deck</h1>
+    ${renderWallet()}
+    <p class="hint">You play against one of the ready-made decks, picked at random. Every match pays gold.</p>
+    ${renderSavedDecks()}<h2>Ready-made decks</h2>${decks}</div>`;
 }
-
-/** The text that fits on a small card: keyword names, then what it does. The detail panel has the full rules. */
-function shortText(def: CardDef): string {
-  const parts = (def.keywords ?? []).map((k) => KEYWORD_NAMES[k]);
-  const text = effectsText(def);
-  if (text) parts.push(text);
-  return parts.join('. ');
-}
-
-type Colored = { faction: Faction; secondFaction?: Faction };
-
-/** CSS classes for a card's or hero's colors: the first paints it, the second paints one corner. */
-const colorClasses = (def: Colored): string => (def.secondFaction ? `${def.faction} also-${def.secondFaction}` : def.faction);
-
-const colorNames = (def: Colored): string => colorsOf(def).join('-');
 
 /** The small label under a hero's ability name: what kind it is, or what a power costs. */
 function abilityTag(ability: Ability): string {
@@ -460,12 +458,13 @@ function renderDetail(targets: Target[]): string {
 function renderResult(): string {
   if (!game || game.winner === null) return '';
   const text = game.winner === 'draw' ? 'Draw' : game.winner === ME ? 'You win' : 'You lose';
-  return `<div class="result"><div><h1>${text}</h1><button class="play" data-act="again">Play again</button></div></div>`;
+  reward ??= rewardMatch(game.winner === 'draw' ? 'draw' : game.winner === ME ? 'win' : 'loss');
+  return `<div class="result"><div><h1>${text}</h1><p class="gold">+${reward} gold</p><button class="play" data-act="again">Play again</button></div></div>`;
 }
 
 function render(): void {
   if (!game) {
-    app.innerHTML = renderPicker();
+    app.innerHTML = shopIsOpen() ? renderShop() : builderOpen() ? renderBuilder() : renderPicker();
     return;
   }
   if (game.phase === 'mulligan') {
@@ -486,5 +485,10 @@ function render(): void {
     ${renderResult()}
   </div>`;
 }
+
+// The builder's deck name is typed into a real field; it keeps the text without a redraw.
+app.addEventListener('input', (event) => {
+  if (!game && event.target instanceof HTMLInputElement) builderInput(event.target);
+});
 
 render();

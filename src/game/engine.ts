@@ -1,7 +1,7 @@
 // The rules. createGame builds a match, applyAction advances it, and the helpers say what a card,
 // artifact, attack or block may be aimed at. Deterministic for a given seed.
 import { card, deck, hero } from './content';
-import type { Action, Block, CardDef, Effect, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, Unit } from './types';
+import type { Action, Block, CardDef, DeckDef, Effect, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, Unit } from './types';
 
 export const MAX_MANA = 10;
 export const MAX_BOARD = 5;
@@ -93,8 +93,8 @@ function log(state: GameState, player: PlayerId, text: string, secret = false): 
   if (state.log.length > LOG_KEPT) state.log.splice(0, state.log.length - LOG_KEPT);
 }
 
-function newPlayer(deckId: string): PlayerState {
-  const deckDef = deck(deckId);
+function newPlayer(deckOrId: string | DeckDef): PlayerState {
+  const deckDef = typeof deckOrId === 'string' ? deck(deckOrId) : deckOrId;
   const heroDef = hero(deckDef.heroId);
   const cards: string[] = [];
   for (const entry of deckDef.cards) {
@@ -123,10 +123,10 @@ function newPlayer(deckId: string): PlayerState {
 }
 
 /**
- * A new match between two decks, waiting on both players' opening-hand redraws (player 0 first).
+ * A new match between two decks (ready-made ones by id, or a deck a player built), waiting on both players' opening-hand redraws (player 0 first).
  * The seed decides the shuffles and who goes first.
  */
-export function createGame(deckIds: [string, string], seed: number): GameState {
+export function createGame(deckIds: [string | DeckDef, string | DeckDef], seed: number): GameState {
   const state: GameState = {
     players: [newPlayer(deckIds[0]), newPlayer(deckIds[1])],
     active: 0,

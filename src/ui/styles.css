@@ -557,3 +557,312 @@ button {
 .card.also-blue, .unit.also-blue, .deck.also-blue { background-image: linear-gradient(125deg, transparent 62%, var(--blue-bg) 62%); border-right-color: var(--blue); border-bottom-color: var(--blue); }
 .card.also-white, .unit.also-white, .deck.also-white { background-image: linear-gradient(125deg, transparent 62%, var(--white-bg) 62%); border-right-color: var(--white); border-bottom-color: var(--white); }
 .card.also-black, .unit.also-black, .deck.also-black { background-image: linear-gradient(125deg, transparent 62%, var(--black-bg) 62%); border-right-color: var(--black); border-bottom-color: var(--black); }
+
+/* Deck builder */
+.picker h2 {
+  margin: 8px 0 0;
+  font-size: 15px;
+  color: var(--dim);
+  font-weight: 600;
+}
+.saved-deck {
+  display: flex;
+  gap: 8px;
+}
+.saved-deck .deck {
+  flex: 1;
+  min-width: 0;
+}
+.deck.unfinished {
+  opacity: 0.7;
+  border-style: dashed;
+}
+.deck-edit,
+.build,
+.back,
+.quiet,
+.danger,
+.chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  color: var(--text);
+}
+.build {
+  border-color: var(--gold);
+  color: var(--gold);
+  font-weight: 700;
+}
+.danger {
+  border-color: var(--red);
+  color: var(--red);
+}
+.builder {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.builder-head,
+.builder-foot {
+  flex: none;
+  padding: 10px 12px;
+  background: var(--panel);
+}
+.builder-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.builder-head .hint {
+  margin: 0;
+}
+.builder-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.builder-top h1 {
+  margin: 0;
+}
+.deck-title {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 2px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  /* 16px keeps iOS from zooming the page when the field is tapped. */
+  font: 700 16px/1.2 inherit;
+  font-family: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.builder-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.builder-status > b {
+  font-size: 18px;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.builder-status > b.ok {
+  color: #3fbf7f;
+}
+.curve {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 40px;
+}
+.curve span {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+}
+.curve i {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--mana);
+}
+.curve small {
+  font-size: 10px;
+  color: var(--dim);
+}
+.chips {
+  display: flex;
+  gap: 6px;
+}
+.chip {
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.chip.on {
+  border-color: var(--mana);
+  color: var(--text);
+}
+.pool {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pool-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 2px solid var(--line);
+  background: var(--panel);
+}
+.pool-row.red { background-color: var(--red-bg); }
+.pool-row.green { background-color: var(--green-bg); }
+.pool-row.blue { background-color: var(--blue-bg); }
+.pool-row.white { background-color: var(--white-bg); }
+.pool-row.black { background-color: var(--black-bg); }
+.pool-row.also-red { border-right-color: var(--red); }
+.pool-row.also-green { border-right-color: var(--green); }
+.pool-row.also-blue { border-right-color: var(--blue); }
+.pool-row.also-white { border-right-color: var(--white); }
+.pool-row.also-black { border-right-color: var(--black); }
+.pool-row.in-deck {
+  border-color: var(--mana);
+}
+.pool-card {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  column-gap: 8px;
+  align-items: center;
+  text-align: left;
+}
+.pool-card .cost {
+  position: static;
+  grid-row: span 2;
+}
+.pool-name {
+  font-weight: 700;
+}
+.pool-name small {
+  font-weight: 400;
+  color: var(--dim);
+}
+.pool-text {
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pool-text.open {
+  white-space: normal;
+  color: var(--text);
+}
+.stepper {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.stepper b {
+  width: 18px;
+  text-align: center;
+  font-size: 16px;
+}
+.stepper button {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  font-size: 22px;
+  line-height: 1;
+}
+.stepper button:disabled,
+.builder-foot .play:disabled {
+  opacity: 0.35;
+}
+.builder-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+}
+.builder-foot .danger,
+.builder-foot .quiet:first-child {
+  margin-right: auto;
+}
+
+/* Gold, the shop and what the builder adds for owned cards */
+.gold {
+  color: var(--gold);
+  font-weight: 700;
+}
+.wallet,
+.pack-offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 2px solid var(--line);
+}
+.pack-offer small {
+  color: var(--dim);
+}
+.pack-offer .play:disabled {
+  opacity: 0.45;
+}
+.pack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pack-note {
+  flex: none;
+  max-width: 108px;
+  font-size: 12px;
+  color: var(--dim);
+  text-align: right;
+}
+.chips {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.chips > small {
+  width: 36px;
+  color: var(--dim);
+}
+.chips.tabs .chip {
+  flex: 1;
+  min-height: 44px;
+  font-size: 14px;
+}
+.chip.color-red.on { border-color: var(--red); }
+.chip.color-green.on { border-color: var(--green); }
+.chip.color-blue.on { border-color: var(--blue); }
+.chip.color-white.on { border-color: var(--white); }
+.chip.color-black.on { border-color: var(--black); }
+.chip[class*='color-'] {
+  text-transform: capitalize;
+}
+.stepper b {
+  width: 30px;
+}
+.stepper b small {
+  font-weight: 400;
+  color: var(--dim);
+}
+/* Rarity shows as the color of the card's left edge. */
+.pool-row.rarity-common { border-left-color: var(--dim); }
+.pool-row.rarity-uncommon { border-left-color: #6fcf7f; }
+.pool-row.rarity-rare { border-left-color: #5aa9ff; }
+.pool-row.rarity-epic { border-left-color: #d98bff; }
+.pool-row[class*='rarity-'] {
+  border-left-width: 5px;
+}
+.result .gold {
+  margin: 0 0 12px;
+}

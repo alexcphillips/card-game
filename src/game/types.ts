@@ -73,6 +73,9 @@ export type TrapRule =
 
 export type CardType = 'unit' | 'spell' | 'trap' | 'artifact';
 
+/** How hard a card is to find in a pack. It says nothing about how strong the card is. */
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic';
+
 export interface CardDef {
   id: string;
   name: string;
@@ -80,6 +83,8 @@ export interface CardDef {
   /** A second color. A two-color card needs a hero with both; a two-color hero's deck may hold cards of either. */
   secondFaction?: Faction;
   type: CardType;
+  /** Every card a player can own has one; a token has none. */
+  rarity?: Rarity;
   cost: number;
   attack?: number;
   health?: number;

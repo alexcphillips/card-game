@@ -3,11 +3,34 @@ import { AI_STYLES, playOut } from './ai';
 import { abilityBreaks, colorBreaks, colorsOf, deckBreaks, maxUnitCost, MECHANIC_COLORS, statBudget } from './colors';
 import { CARDS, DECKS, HEROES, card, cardText, hero, abilityText } from './content';
 import { applyAction, blockersFor, canAttack, canPlay, canUsePower, costOf, createGame, legalActions, powerTargets, decider, effectTargets, MAX_MANA, spendable } from './engine';
+import {
+  MATCH_GOLD,
+  PACK_PRICE,
+  PACK_SIZE,
+  PROFILE_VERSION,
+  RARITIES,
+  STARTER_DECKS,
+  STARTING_GOLD,
+  canBuyPack,
+  collectible,
+  collectionProgress,
+  newProfile,
+  openPack,
+  ownedCount,
+  ownsDeck,
+  parseProfile,
+  payMatch,
+  serializeProfile,
+} from './collection';
+import type { Profile } from './collection';
+import { SAVED_DECKS_VERSION, changeCount, deckSize, legalCards, newDeck, parseSavedDecks, serializeSavedDecks } from './saved-decks';
 import type { GameState, PlayerId, Unit } from './types';
 
 const DECK_SIZE = 30;
 /** Every pairing of decks is played out, which outgrows the default as decks are added. */
 const AI_MATCHES_TIMEOUT_MS = 60_000;
+
+const collectionCopies = (profile: Profile): number => Object.values(profile.owned).reduce((n, count) => n + count, 0);
 
 /** A match past the opening-hand redraws, with nobody replacing a card. */
 function newGame(decks: [string, string] = ['red-rush', 'green-growth'], seed = 1): GameState {
@@ -748,6 +771,134 @@ describe('cost changes', () => {
     expect(canPlay(state, 1)).toBe(true);
     player.discount = 2;
     expect(canPlay(state, 1)).toBe(false);
+  });
+});
+
+describe('built decks', () => {
+  it("offers a hero only the cards of its colors, and two-color cards only to a hero with both", () => {
+    const ids = (heroId: string) => legalCards(hero(heroId)).map((def) => def.id);
+    expect(ids('ember-warlord')).toContain('spark');
+    expect(ids('ember-warlord')).not.toContain('grave-rat');
+    expect(ids('ember-warlord')).not.toContain('cinder-leech');
+    expect(ids('ember-warlord')).not.toContain('recruit');
+    expect(ids('ember-warlord')).toContain('tinder-scout'); // another red hero's signature card
+    expect(ids('pyre-reaver')).toEqual(expect.arrayContaining(['spark', 'grave-rat', 'cinder-leech']));
+    const costs = legalCards(hero('pyre-reaver')).map((def) => def.cost);
+    expect(costs).toEqual([...costs].sort((a, b) => a - b));
+  });
+
+  it('starts a new deck from the hero\'s ready-made one, and keeps to the copy limit and the deck size', () => {
+    const built = newDeck(hero('ember-warlord'), []);
+    expect(built.id).toBe('custom-1');
+    expect(deckBreaks(hero(built.heroId), built.cards, card)).toEqual([]);
+    expect(newDeck(hero('ember-warlord'), [built]).id).toBe('custom-2');
+
+    expect(changeCount(built, 'spark', 1)).toBe(false); // two already, and the deck is full
+    expect(changeCount(built, 'spark', -1)).toBe(true);
+    expect(changeCount(built, 'spark', -1)).toBe(true);
+    expect(built.cards.some((entry) => entry.id === 'spark')).toBe(false);
+    expect(changeCount(built, 'spark', -1)).toBe(false);
+    expect(changeCount(built, 'tinder-scout', 1)).toBe(true);
+    expect(changeCount(built, 'tinder-scout', 1)).toBe(true);
+    expect(changeCount(built, 'tinder-scout', 1)).toBe(false);
+    expect(deckSize(built)).toBe(30);
+    expect(deckBreaks(hero(built.heroId), built.cards, card)).toEqual([]);
+  });
+
+  it('saves and reads decks back, and plays a match with one', () => {
+    const built = newDeck(hero('pyre-reaver'), []);
+    built.name = 'My pyre';
+    const back = parseSavedDecks(serializeSavedDecks([built]));
+    expect(back).toEqual([built]);
+    const state = createGame([back[0]!, 'green-growth'], 5);
+    expect(state.players[0].heroId).toBe('pyre-reaver');
+    expect(state.players[0].deck.length + state.players[0].hand.length).toBe(30);
+  });
+
+  it('drops what it cannot trust from a save, without guessing', () => {
+    expect(parseSavedDecks(null)).toEqual([]);
+    expect(parseSavedDecks('not json')).toEqual([]);
+    expect(parseSavedDecks(JSON.stringify({ version: 99, decks: [] }))).toEqual([]);
+    const saved = {
+      version: SAVED_DECKS_VERSION,
+      decks: [
+        { id: 'custom-1', name: '  ', heroId: 'ember-warlord', cards: [
+          { id: 'spark', count: 2 },
+          { id: 'spark', count: 1 }, // a repeat
+          { id: 'grave-rat', count: 2 }, // not red
+          { id: 'no-such-card', count: 1 },
+          { id: 'scorch', count: 5 }, // over the limit
+          { id: 'recruit', count: 1 }, // a token
+        ] },
+        { id: 'custom-2', name: 'Gone', heroId: 'no-such-hero', cards: [] },
+        { id: 'red-rush', name: 'Shadows a ready-made deck', heroId: 'ember-warlord', cards: [] },
+        { id: 'custom-1', name: 'Same id again', heroId: 'ember-warlord', cards: [] },
+        'nonsense',
+      ],
+    };
+    expect(parseSavedDecks(JSON.stringify(saved))).toEqual([
+      { id: 'custom-1', name: 'Ember Warlord deck', heroId: 'ember-warlord', blurb: '', cards: [{ id: 'spark', count: 2 }] },
+    ]);
+  });
+});
+
+describe('collection and packs', () => {
+  /** Random numbers from a fixed list, repeating. */
+  const fixed = (...values: number[]) => {
+    let i = 0;
+    return () => values[i++ % values.length]!;
+  };
+
+  it('gives every ownable card a rarity and no token one', () => {
+    for (const def of Object.values(CARDS)) expect(def.rarity !== undefined, def.id).toBe(!def.token);
+    for (const rarity of RARITIES) expect(collectible().some((def) => def.rarity === rarity), rarity).toBe(true);
+  });
+
+  it('starts a player with the starter decks and enough gold for a pack', () => {
+    const profile = newProfile();
+    for (const id of STARTER_DECKS) expect(ownsDeck(profile, DECKS[id]!), id).toBe(true);
+    expect(ownsDeck(profile, DECKS['blue-control']!)).toBe(false);
+    expect(canBuyPack(profile)).toBe(true);
+    const built = newDeck(hero('ash-marksman'), [], (id) => ownedCount(profile, id));
+    expect(ownsDeck(profile, built)).toBe(true);
+    expect(deckSize(built)).toBeLessThan(30); // that hero's signature cards are not owned yet
+    expect(changeCount(built, 'cinder-imp', 1, ownedCount(profile, 'cinder-imp'))).toBe(false);
+  });
+
+  it('a pack costs gold, holds five cards with a rare or better last, and adds them to the collection', () => {
+    const profile = newProfile();
+    const before = collectionCopies(profile);
+    const pack = openPack(profile, fixed(0.1, 0.5));
+    expect(pack).toHaveLength(PACK_SIZE);
+    expect(profile.gold).toBe(STARTING_GOLD - PACK_PRICE);
+    expect(collectionCopies(profile)).toBe(before + PACK_SIZE);
+    expect(['rare', 'epic']).toContain(card(pack.at(-1)!.cardId).rarity);
+    for (const got of pack.slice(0, -1)) expect(card(got.cardId).rarity).toBe('common');
+    profile.gold = PACK_PRICE - 1;
+    expect(() => openPack(profile, fixed(0.5))).toThrow();
+  });
+
+  it('never repeats a finished card while its rarity has others, then pays gold', () => {
+    const profile = newProfile();
+    profile.gold = 1_000_000;
+    for (let i = 0; i < 400; i++) openPack(profile, fixed((i % 97) / 97, (i % 89) / 89, (i % 83) / 83));
+    for (const def of collectible()) expect(ownedCount(profile, def.id), def.id).toBe(2);
+    const gold = profile.gold;
+    const pack = openPack(profile, fixed(0.1, 0.5));
+    expect(pack.every((got) => got.duplicateGold > 0)).toBe(true);
+    expect(profile.gold).toBe(gold - PACK_PRICE + pack.reduce((n, got) => n + got.duplicateGold, 0));
+    expect(collectionProgress(profile)).toEqual({ owned: collectible().length, total: collectible().length });
+  });
+
+  it('pays for a match whatever the result, and reads a profile back', () => {
+    const profile = newProfile();
+    expect(payMatch(profile, 'loss')).toBeGreaterThan(0);
+    expect(payMatch(profile, 'win')).toBeGreaterThan(MATCH_GOLD.loss);
+    expect(parseProfile(serializeProfile(profile))).toEqual(profile);
+    expect(parseProfile(null)).toEqual(newProfile());
+    expect(parseProfile('{')).toEqual(newProfile());
+    const odd = { version: PROFILE_VERSION, gold: 12.7, owned: { spark: 9, recruit: 2, 'no-such-card': 1, scorch: 0 } };
+    expect(parseProfile(JSON.stringify(odd))).toEqual({ gold: 12, owned: { spark: 2 } });
   });
 });
 
