@@ -11,7 +11,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 ### Red: speed
 - **Plan:** win by round 8 with cheap units and damage to the hero. It loses the long game on purpose.
 - **Owns:** Haste, damage spells and effects (to units and to the hero), a burst of mana for one turn.
-- **Shares:** Trample (with green), Sneak (with black), attack-only buffs to itself or its team.
+- **Shares:** Trample (with green), Sneak (with black), discarding its own units as a cost (with black), attack-only buffs to itself or its team.
 - **Never:** card draw, healing, Armor, Ward, Flying, Reach, stun, bounce, removal that isn't damage, units above its cost cap.
 - **Weakness:** it runs out of cards, and one big blocker stops its small units unless it has the damage to clear it.
 
@@ -39,7 +39,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 ### Black: death as a resource
 - **Plan:** trade units freely because their deaths pay, and drain the opponent while doing it.
 - **Owns:** sacrifice, Relentless, drain, the graveyard, shrinking a unit's attack and health together, destroying a small unit.
-- **Shares:** Sneak (with red), tokens (with white, only from a Finale), card draw that a death pays for.
+- **Shares:** Sneak (with red), tokens (with white, only from a Finale), card draw that a death or a discard pays for, discarding its own units as a cost (with red). A discarded unit goes to the graveyard, so a discard also sets up a raise.
 - **Never:** healing except through drain, Armor, Ward, Reach, Flying, extra mana, stun, counters, team buffs.
 - **Weakness:** its units are weak for their cost and its cards need each other, so a hand with payoffs and nothing to sacrifice does nothing.
 

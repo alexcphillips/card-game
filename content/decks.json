@@ -98,10 +98,11 @@
     "blurb": "Units that come back or pay you for dying, and cards that feed on them.",
     "cards": [
       {"id": "grave-rat", "count": 2},
-      {"id": "dark-bargain", "count": 2},
+      {"id": "dark-bargain", "count": 1},
       {"id": "gutter-bat", "count": 2},
       {"id": "pall-bearer", "count": 2},
       {"id": "bone-altar", "count": 2},
+      {"id": "ravenous-urn", "count": 1},
       {"id": "wither", "count": 2},
       {"id": "cull-the-weak", "count": 2},
       {"id": "crypt-keeper", "count": 2},

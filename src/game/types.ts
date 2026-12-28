@@ -54,7 +54,9 @@ export type Effect =
   /** Summons the strongest unit in your graveyard. */
   | { type: 'raise' }
   /** Destroys one of your own units, then does something. `then` never takes a target. */
-  | { type: 'sacrifice'; target: 'friendlyUnit'; then: Effect };
+  | { type: 'sacrifice'; target: 'friendlyUnit'; then: Effect }
+  /** Puts the cheapest unit in your hand into your graveyard, then does something. `then` never takes a target. */
+  | { type: 'discard'; then: Effect };
 
 /** What a set trap waits for, and what it does then. */
 export type TrapRule =

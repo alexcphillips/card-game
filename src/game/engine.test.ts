@@ -365,6 +365,21 @@ describe('effects', () => {
     expect(player.graveyard).toEqual(['pall-bearer']);
   });
 
+  it('discards the cheapest unit in hand to the graveyard for its payoff, and not without one', () => {
+    const state = newGame(['black-rites', 'red-rush']);
+    const player = state.players[state.active];
+    play(state, 'ravenous-urn');
+    const urn = player.artifacts[0]!;
+    player.hand = ['wither'];
+    expect(() => applyAction(state, { type: 'activate', artifact: urn.uid })).toThrow();
+    player.hand = ['abyss-lord', 'wither', 'grave-rat', 'soul-reaper'];
+    player.deck = ['blood-rite', 'blood-rite'];
+    applyAction(state, { type: 'activate', artifact: urn.uid });
+    expect(player.hand).toEqual(['abyss-lord', 'wither', 'soul-reaper', 'blood-rite']);
+    expect(player.graveyard).toEqual(['grave-rat']);
+    expect(cardText(card('ravenous-urn'))).toContain('Discard the cheapest unit in your hand: Draw a card.');
+  });
+
   it('uses an artifact once a turn until its charges run out', () => {
     const state = newGame(['blue-control', 'red-rush']);
     const me = state.active;

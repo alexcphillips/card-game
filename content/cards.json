@@ -75,6 +75,7 @@
   { "id": "night-stalker", "name": "Night Stalker", "faction": "black", "type": "unit", "cost": 3, "attack": 3, "health": 1, "keywords": ["sneak"] },
   { "id": "blood-rite", "name": "Blood Rite", "faction": "black", "type": "spell", "cost": 3, "effect": {"type": "drain", "amount": 2} },
   { "id": "hex-snare", "name": "Hex Snare", "faction": "black", "type": "trap", "cost": 3, "trap": {"when": "enemyUnit", "do": "weaken", "attack": -2, "health": -2} },
+  { "id": "ravenous-urn", "name": "Ravenous Urn", "faction": "black", "type": "artifact", "cost": 3, "charges": 3, "effect": { "type": "discard", "then": { "type": "draw", "amount": 1 } } },
   { "id": "undying-brute", "name": "Undying Brute", "faction": "black", "type": "unit", "cost": 4, "attack": 3, "health": 2, "keywords": ["relentless"] },
   { "id": "unearth", "name": "Unearth", "faction": "black", "type": "spell", "cost": 5, "effect": {"type": "raise"} },
   { "id": "soul-reaper", "name": "Soul Reaper", "faction": "black", "type": "unit", "cost": 5, "attack": 4, "health": 5, "onAttack": {"type": "drain", "amount": 1} },

@@ -320,6 +320,16 @@ export function effectTargets(state: GameState, p: PlayerId, effect: Effect | un
 export const sameTarget = (a: Target, b: Target): boolean =>
   a.kind === 'hero' ? b.kind === 'hero' && a.player === b.player : b.kind === 'unit' && a.uid === b.uid;
 
+/** Where the cheapest unit sits in the player's hand (the first of equals), or -1 with no unit in hand. */
+function cheapestUnitInHand(player: PlayerState): number {
+  let best = -1;
+  player.hand.forEach((id, i) => {
+    const def = card(id);
+    if (def.type === 'unit' && (best < 0 || def.cost < card(player.hand[best]!).cost)) best = i;
+  });
+  return best;
+}
+
 const inMain = (state: GameState): boolean => state.winner === null && state.phase === 'main';
 
 /** Whether a spell's effect would do anything for this player right now. */
@@ -330,6 +340,7 @@ function spellUseful(state: GameState, p: PlayerId, effect: Effect | undefined):
   if (effect?.type === 'fight') return player.board.length > 0;
   if (effect?.type === 'summon') return player.board.length < MAX_BOARD;
   if (effect?.type === 'raise') return player.graveyard.length > 0 && player.board.length < MAX_BOARD;
+  if (effect?.type === 'discard') return cheapestUnitInHand(player) >= 0;
   return true;
 }
 
@@ -499,6 +510,15 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
       settle(state);
       resolveEffect(state, p, effect.then, undefined, self);
       return;
+    case 'discard': {
+      const index = cheapestUnitInHand(player);
+      if (index < 0) return;
+      const id = player.hand.splice(index, 1)[0]!;
+      player.graveyard.push(id);
+      log(state, p, `discarded ${card(id).name}`);
+      resolveEffect(state, p, effect.then, undefined, self);
+      return;
+    }
   }
 }
 

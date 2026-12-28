@@ -40,7 +40,8 @@ export type Mechanic =
   | 'destroySmall'
   | 'destroyAny'
   | 'graveyard'
-  | 'sacrifice';
+  | 'sacrifice'
+  | 'discard';
 
 /** The colors allowed each mechanic, the owner first. An empty list means no color has it yet. */
 export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
@@ -81,6 +82,7 @@ export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
   destroyAny: [],
   graveyard: ['black'],
   sacrifice: ['black'],
+  discard: ['black', 'red'],
 };
 
 /** The most a unit of each color may cost: how late each color's plan runs. */
@@ -103,7 +105,7 @@ const KEYWORD_MECHANIC: Record<NonNullable<CardDef['keywords']>[number], Mechani
   cantBlock: 'bind',
 };
 
-/** `paid` is true when the effect only happens through a death (a Finale or a sacrifice). */
+/** `paid` is true when the effect only happens through a loss of your own (a Finale, a sacrifice or a discard). */
 function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
   switch (effect.type) {
     case 'damage':
@@ -151,6 +153,8 @@ function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
       return ['graveyard'];
     case 'sacrifice':
       return ['sacrifice', ...effectMechanics(effect.then, true)];
+    case 'discard':
+      return ['discard', ...effectMechanics(effect.then, true)];
   }
 }
 

@@ -3,7 +3,7 @@
 // the other player's set traps.
 import { card } from './content';
 import { applyAction, canAttack, canBlock, cloneState, decider, has, legalActions, other } from './engine';
-import type { Action, Block, GameState, PlayerId, Unit } from './types';
+import type { Action, Block, CardDef, GameState, PlayerId, Unit } from './types';
 
 export interface AiStyle {
   /** How much the enemy hero's health is worth next to its own. */
@@ -48,6 +48,16 @@ function unitValue(u: Unit): number {
 /** Health is worth more the less of it is left. */
 const healthValue = (h: number): number => 6 * Math.sqrt(Math.max(0, h));
 
+const CARD_VALUE = 0.5;
+const OUTGROWN_CARD_VALUE = 0.2;
+const DISCARD_CHARGE_VALUE = 0.25;
+
+/** A unit so cheap for the mana its owner now has that it is worth trading for a fresh card. */
+const outgrown = (def: CardDef, maxMana: number): boolean => def.type === 'unit' && def.cost * 3 <= maxMana;
+
+/** What one charge of an artifact is worth. A discard artifact's charge is cheap, so the AI spends it on an outgrown unit. */
+const chargeValue = (cardId: string): number => (card(cardId).effect?.type === 'discard' ? DISCARD_CHARGE_VALUE : 1);
+
 function score(state: GameState, me: PlayerId, style: AiStyle): number {
   if (state.winner === me) return WIN;
   if (state.winner !== null) return -WIN;
@@ -57,10 +67,11 @@ function score(state: GameState, me: PlayerId, style: AiStyle): number {
   for (const u of mine.board) total += unitValue(u);
   // Enemy units weigh a little more, so an even trade is worth taking.
   for (const u of theirs.board) total -= unitValue(u) * 1.1;
-  total += mine.hand.length * 0.5 + mine.maxMana * 1.5 - theirs.deck.length * 0.05;
+  for (const id of mine.hand) total += outgrown(card(id), mine.maxMana) ? OUTGROWN_CARD_VALUE : CARD_VALUE;
+  total += mine.maxMana * 1.5 - theirs.deck.length * 0.05;
   for (const id of mine.traps) total += 1 + card(id).cost * 0.5;
-  for (const a of mine.artifacts) total += a.charges;
-  for (const a of theirs.artifacts) total -= a.charges;
+  for (const a of mine.artifacts) total += a.charges * chargeValue(a.cardId);
+  for (const a of theirs.artifacts) total -= a.charges * chargeValue(a.cardId);
   return total;
 }
 

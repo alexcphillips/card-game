@@ -128,6 +128,8 @@ export function effectText(effect: Effect, onUnit = false): string {
       return 'Summon the strongest unit from your graveyard.';
     case 'sacrifice':
       return `Destroy one of your units: ${effectText(effect.then)}`;
+    case 'discard':
+      return `Discard the cheapest unit in your hand: ${effectText(effect.then)}`;
   }
 }
 
