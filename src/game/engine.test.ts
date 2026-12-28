@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { AI_STYLES, playOut } from './ai';
-import { colorBreaks, MAX_UNIT_COST, MECHANIC_COLORS, statBudget } from './colors';
+import { colorBreaks, deckBreaks, MAX_UNIT_COST, MECHANIC_COLORS, passiveBreaks, statBudget } from './colors';
 import { CARDS, DECKS, HEROES, card, cardText, hero, passiveText } from './content';
-import { applyAction, blockersFor, canAttack, canPlay, createGame, decider, effectTargets, MAX_MANA, spendable } from './engine';
+import { applyAction, blockersFor, canAttack, canPlay, costOf, createGame, decider, effectTargets, MAX_MANA, spendable } from './engine';
 import type { GameState, PlayerId, Unit } from './types';
 
 const DECK_SIZE = 30;
-const MAX_COPIES = 2;
 
 /** A match past the opening-hand redraws, with nobody replacing a card. */
 function newGame(decks: [string, string] = ['red-rush', 'green-growth'], seed = 1): GameState {
@@ -57,15 +56,20 @@ function fight(state: GameState, attackers: Unit[], blocks: [Unit, Unit][] = [])
 
 describe('content', () => {
   it("every deck holds 30 cards of its hero's color, two copies at most, and no tokens", () => {
-    for (const d of Object.values(DECKS)) {
-      const faction = hero(d.heroId).faction;
-      expect(d.cards.reduce((n, c) => n + c.count, 0), d.id).toBe(DECK_SIZE);
-      for (const entry of d.cards) {
-        expect(card(entry.id).faction, entry.id).toBe(faction);
-        expect(card(entry.id).token, entry.id).toBeFalsy();
-        expect(entry.count, entry.id).toBeLessThanOrEqual(MAX_COPIES);
-      }
+    for (const d of Object.values(DECKS)) expect(deckBreaks(hero(d.heroId), d.cards, card), d.id).toEqual([]);
+  });
+
+  it('gives each hero three signature cards of its color, held to the usual two copies', () => {
+    const signatures = Object.values(CARDS).filter((def) => def.signature);
+    for (const h of Object.values(HEROES)) {
+      expect(signatures.filter((def) => def.signature === h.id).length, h.id).toBe(3);
     }
+    for (const def of signatures) expect(hero(def.signature!).faction, def.id).toBe(def.faction);
+    const breaks = (count: number) => deckBreaks(hero('ember-warlord'), [{ id: 'kindling-hound', count }], card);
+    expect(breaks(2).some((b) => b.includes('copies'))).toBe(false);
+    expect(breaks(3)).toContain('kindling-hound has 3 copies, over 2');
+    expect(deckBreaks(hero('grove-keeper'), [{ id: 'kindling-hound', count: 1 }], card)).toContain('kindling-hound is not green');
+    expect(cardText(card('kindling-hound'))).toContain('A signature card of Ember Warlord.');
   });
 
   it('every card has what its type needs, and text that reads', () => {
@@ -80,7 +84,10 @@ describe('content', () => {
       expect(cardText(def), def.id).not.toContain('undefined');
       if (def.type !== 'unit') expect(cardText(def), def.id).not.toBe('');
     }
-    for (const h of Object.values(HEROES)) expect(passiveText(h.passive)).not.toContain('undefined');
+    for (const h of Object.values(HEROES)) {
+      expect(passiveText(h.passive)).not.toContain('undefined');
+      expect(passiveBreaks(h), `${h.id}'s passive uses a mechanic ${h.faction} is not allowed`).toEqual([]);
+    }
   });
 
   it('every card keeps to its color (docs/design.md)', () => {
@@ -517,7 +524,7 @@ describe('hero passives', () => {
     const white = newGame(['white-legion', 'white-legion']);
     const three = [0, 1, 2].map(() => addUnit(white, white.active, 'recruit'));
     fight(white, three);
-    expect(white.players[foeOf(white)].health).toBe(20 - 3 * 2);
+    expect(white.players[foeOf(white)].health).toBe(hero('dawn-marshal').health - 3 * 2);
 
     const black = newGame(['black-rites', 'black-rites']);
     const me = black.active;
@@ -530,6 +537,88 @@ describe('hero passives', () => {
     applyAction(black, { type: 'end' });
     expect(black.players[me].health).toBe(11);
     expect(black.players[blackFoe].health).toBe(19);
+  });
+});
+
+describe('cost changes', () => {
+  /** Leaves a hand in place, unlike `play`, so costs can be read between plays. */
+  function setHand(state: GameState, hand: string[]): void {
+    const player = state.players[state.active];
+    player.hand = [...hand];
+    player.maxMana = MAX_MANA;
+    player.mana = MAX_MANA;
+  }
+
+  it('a combo passive makes every second spell or artifact of a turn cheaper, with its payoff', () => {
+    const state = newGame(['blue-slipstream', 'red-rush']);
+    const me = state.active;
+    const player = state.players[me];
+    const foe = state.players[foeOf(state)];
+    player.heroId = 'eddy-savant'; // whichever side moves first plays the hero under test
+    setHand(state, ['foresight', 'tide-sprite', 'foresight', 'negate', 'seers-orb']);
+    player.deck = Array(10).fill('mist-dancer');
+    const printed = card('foresight').cost;
+    expect(costOf(player, 'foresight')).toBe(printed);
+
+    applyAction(state, { type: 'play', handIndex: 0 }); // first spell: full cost, draws 2
+    expect(player.mana).toBe(MAX_MANA - printed);
+    expect(costOf(player, 'foresight')).toBe(printed - 1);
+    expect(costOf(player, 'seers-orb')).toBe(card('seers-orb').cost - 1);
+    expect(costOf(player, 'tide-sprite')).toBe(card('tide-sprite').cost); // a unit is not part of it
+    expect(costOf(player, 'negate')).toBe(card('negate').cost); // a trap keeps its cost
+
+    const foeDeck = foe.deck.length;
+    applyAction(state, { type: 'play', handIndex: player.hand.indexOf('tide-sprite') });
+    expect(foe.deck.length).toBe(foeDeck - 2); // the unit's own mill
+    expect(player.hand).toEqual(expect.arrayContaining(['foresight', 'negate', 'seers-orb'])); // no payoff, and it did not count
+    expect(costOf(player, 'foresight')).toBe(printed - 1);
+
+    const mana = player.mana;
+    const hand = player.hand.length;
+    applyAction(state, { type: 'play', handIndex: player.hand.indexOf('foresight') });
+    expect(player.mana).toBe(mana - (printed - 1));
+    expect(player.hand.length).toBe(hand - 1 + 2 + 1); // the spell's two cards and the payoff's one
+    expect(costOf(player, 'seers-orb')).toBe(card('seers-orb').cost); // the third is full cost again
+
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(player.played).toEqual({ unit: 0, spell: 0, trap: 0, artifact: 0 });
+  });
+
+  it('a discount takes mana off the next card only, never off a trap, and is gone at the end of the turn', () => {
+    const state = newGame(['blue-control', 'red-rush']);
+    const player = state.players[state.active];
+    setHand(state, ['slipstream-adept', 'negate', 'storm-drake', 'storm-drake']);
+    applyAction(state, { type: 'play', handIndex: 0 });
+    const drake = card('storm-drake').cost;
+    expect(costOf(player, 'storm-drake')).toBe(drake - 1);
+
+    const mana = player.mana;
+    applyAction(state, { type: 'play', handIndex: 0 }); // the trap pays in full and leaves the discount waiting
+    expect(player.mana).toBe(mana - card('negate').cost);
+    expect(player.discount).toBe(1);
+
+    applyAction(state, { type: 'play', handIndex: 0 });
+    expect(player.mana).toBe(mana - card('negate').cost - (drake - 1));
+    expect(costOf(player, 'storm-drake')).toBe(drake);
+
+    play(state, 'slipstream-adept');
+    expect(player.discount).toBe(1);
+    applyAction(state, { type: 'end' });
+    expect(player.discount).toBe(0);
+  });
+
+  it('never lowers a cost below nothing, and makes a card playable that was not', () => {
+    const state = newGame(['blue-control', 'red-rush']);
+    const player = state.players[state.active];
+    player.hand = ['quick-study', 'storm-drake'];
+    player.discount = 3;
+    expect(costOf(player, 'quick-study')).toBe(0);
+    player.mana = card('storm-drake').cost - 3;
+    player.gem = false;
+    expect(canPlay(state, 1)).toBe(true);
+    player.discount = 2;
+    expect(canPlay(state, 1)).toBe(false);
   });
 });
 

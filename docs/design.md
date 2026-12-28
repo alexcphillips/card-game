@@ -65,3 +65,10 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **Hidden information is only traps.** A set trap looks like a card in hand and unspent mana. Nothing else is secret, and the AI is held to the same rule.
 - **Heroes have a passive, not a button.** The passive rewards the color's own plan and does nothing for another color's.
 - **Mana grows by one a turn with no land cards**, so a hand is never dead for lack of mana. Only green adds to it.
+
+## Heroes
+- **A hero is a passive, a starting health and three signature cards.** The signature cards are where a hero differs from another hero of the same color, so they lean on the hero's passive more than the color's shared cards do.
+- **Signature cards obey the color and deck rules** like any other card. They are not locked to their hero: another hero of the same color may use them, so a signature card must be good with its own hero's passive without being useless away from it.
+- **Starting health is a balance lever for the hero, not the color.** A hero whose plan is slow gets more of it, so the cards themselves don't have to be bent out of their color to survive.
+- **Cost changes belong to blue.** They last one turn at most and never touch a trap, whose held mana has to stay the number on the card. A hero passive that counts cards counts them within a turn, so the turn is the unit a player plans around.
+

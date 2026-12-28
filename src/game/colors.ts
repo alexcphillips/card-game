@@ -1,6 +1,6 @@
 // The color rules: which color may use which mechanic. A test holds every card to this table, so a
 // card that breaks its color fails the run. The reasons are in docs/design.md.
-import type { CardDef, Effect, Faction, TrapRule } from './types';
+import type { CardDef, Effect, Faction, HeroDef, TrapRule } from './types';
 
 export type Mechanic =
   // keywords
@@ -41,7 +41,8 @@ export type Mechanic =
   | 'destroyAny'
   | 'graveyard'
   | 'sacrifice'
-  | 'discard';
+  | 'discard'
+  | 'discount';
 
 /** The colors allowed each mechanic, the owner first. An empty list means no color has it yet. */
 export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
@@ -83,6 +84,7 @@ export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
   graveyard: ['black'],
   sacrifice: ['black'],
   discard: ['black', 'red'],
+  discount: ['blue'],
 };
 
 /** The most a unit of each color may cost: how late each color's plan runs. */
@@ -155,6 +157,8 @@ function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
       return ['sacrifice', ...effectMechanics(effect.then, true)];
     case 'discard':
       return ['discard', ...effectMechanics(effect.then, true)];
+    case 'discountNext':
+      return ['discount'];
   }
 }
 
@@ -188,7 +192,35 @@ export function mechanicsOf(def: CardDef): Mechanic[] {
   return [...new Set(found)];
 }
 
+/** The mechanics a hero's passive uses that its color is not allowed. */
+export function passiveBreaks(heroDef: HeroDef): Mechanic[] {
+  const passive = heroDef.passive;
+  const found: Mechanic[] = passive.kind === 'combo' ? ['discount', ...(passive.effect ? effectMechanics(passive.effect, false) : [])] : [];
+  return found.filter((m) => !MECHANIC_COLORS[m].includes(heroDef.faction));
+}
+
 /** The mechanics a card uses that its color is not allowed. */
 export function colorBreaks(def: CardDef): Mechanic[] {
   return mechanicsOf(def).filter((m) => !MECHANIC_COLORS[m].includes(def.faction));
+}
+
+export const DECK_SIZE = 30;
+export const MAX_COPIES = 2;
+
+/** What is wrong with a deck for its hero, in words; empty when it is legal. */
+export function deckBreaks(
+  heroDef: HeroDef,
+  cards: { id: string; count: number }[],
+  lookup: (id: string) => CardDef,
+): string[] {
+  const breaks: string[] = [];
+  const size = cards.reduce((n, c) => n + c.count, 0);
+  if (size !== DECK_SIZE) breaks.push(`has ${size} cards, not ${DECK_SIZE}`);
+  for (const entry of cards) {
+    const def = lookup(entry.id);
+    if (def.token) breaks.push(`${def.id} is a token`);
+    if (def.faction !== heroDef.faction) breaks.push(`${def.id} is not ${heroDef.faction}`);
+    if (entry.count > MAX_COPIES) breaks.push(`${def.id} has ${entry.count} copies, over ${MAX_COPIES}`);
+  }
+  return breaks;
 }

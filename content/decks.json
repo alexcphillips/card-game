@@ -5,21 +5,24 @@
     "heroId": "ember-warlord",
     "blurb": "Cheap, fast units and burn. Strongest early; win before the big cards land.",
     "cards": [
-      {"id": "cinder-imp", "count": 2},
+      {"id": "cinder-imp", "count": 1},
       {"id": "fuse-runner", "count": 2},
       {"id": "spark", "count": 2},
       {"id": "ash-raider", "count": 2},
       {"id": "kiln-hound", "count": 2},
       {"id": "war-drummer", "count": 2},
-      {"id": "scorch", "count": 2},
+      {"id": "scorch", "count": 1},
       {"id": "tripwire-blast", "count": 2},
       {"id": "ember-brazier", "count": 2},
       {"id": "flame-lancer", "count": 2},
       {"id": "smoke-stalker", "count": 2},
       {"id": "blast-carrier", "count": 2},
-      {"id": "slag-brute", "count": 2},
+      {"id": "slag-brute", "count": 1},
       {"id": "pyre-dancer", "count": 2},
-      {"id": "magma-wyrm", "count": 2}
+      {"id": "magma-wyrm", "count": 2},
+      {"id": "warlords-banner", "count": 1},
+      {"id": "kindling-hound", "count": 1},
+      {"id": "ember-volley", "count": 1}
     ]
   },
   {
@@ -31,18 +34,21 @@
       {"id": "feral-surge", "count": 2},
       {"id": "sprout-tender", "count": 2},
       {"id": "thornback-boar", "count": 2},
-      {"id": "web-spinner", "count": 2},
+      {"id": "web-spinner", "count": 1},
       {"id": "bark-warden", "count": 2},
-      {"id": "bloom", "count": 2},
+      {"id": "bloom", "count": 1},
       {"id": "trail-stalker", "count": 2},
       {"id": "maul", "count": 2},
       {"id": "verdant-totem", "count": 2},
-      {"id": "elder-stag", "count": 2},
+      {"id": "elder-stag", "count": 1},
       {"id": "canopy-sage", "count": 2},
       {"id": "ironbark-giant", "count": 2},
       {"id": "tusked-behemoth", "count": 2},
       {"id": "ancient-treant", "count": 2},
-      {"id": "canopy-titan", "count": 2}
+      {"id": "canopy-titan", "count": 2},
+      {"id": "keepers-blessing", "count": 1},
+      {"id": "grove-heart", "count": 1},
+      {"id": "rootbound-elder", "count": 1}
     ]
   },
   {
@@ -55,17 +61,20 @@
       {"id": "frost-lock", "count": 2},
       {"id": "negate", "count": 2},
       {"id": "riptide", "count": 2},
-      {"id": "mist-dancer", "count": 2},
-      {"id": "waterlogged", "count": 2},
+      {"id": "mist-dancer", "count": 1},
+      {"id": "waterlogged", "count": 1},
       {"id": "undertow", "count": 2},
-      {"id": "foresight", "count": 2},
+      {"id": "foresight", "count": 1},
       {"id": "scroll-keeper", "count": 2},
       {"id": "frost-adept", "count": 2},
       {"id": "seers-orb", "count": 2},
       {"id": "tidal-surge", "count": 2},
       {"id": "stillwater-bind", "count": 2},
       {"id": "storm-drake", "count": 2},
-      {"id": "tide-colossus", "count": 2}
+      {"id": "tide-colossus", "count": 2},
+      {"id": "snare-warden", "count": 1},
+      {"id": "sapping-mist", "count": 1},
+      {"id": "deep-reading", "count": 1}
     ]
   },
   {
@@ -74,11 +83,11 @@
     "heroId": "dawn-marshal",
     "blurb": "Many small soldiers, armor and healing. Go wide and attack together.",
     "cards": [
-      {"id": "field-medic", "count": 2},
+      {"id": "field-medic", "count": 1},
       {"id": "hold-the-line", "count": 2},
-      {"id": "shield-bearer", "count": 2},
+      {"id": "shield-bearer", "count": 1},
       {"id": "drill-sergeant", "count": 2},
-      {"id": "call-to-arms", "count": 2},
+      {"id": "call-to-arms", "count": 1},
       {"id": "reinforcements", "count": 2},
       {"id": "second-wind", "count": 2},
       {"id": "healers-satchel", "count": 2},
@@ -88,7 +97,10 @@
       {"id": "topple-the-mighty", "count": 2},
       {"id": "watch-captain", "count": 2},
       {"id": "high-marshal", "count": 2},
-      {"id": "dawn-seraph", "count": 2}
+      {"id": "dawn-seraph", "count": 2},
+      {"id": "marshals-standard", "count": 1},
+      {"id": "vanguard-captain", "count": 1},
+      {"id": "muster-the-levy", "count": 1}
     ]
   },
   {
@@ -97,22 +109,51 @@
     "heroId": "grave-warden",
     "blurb": "Units that come back or pay you for dying, and cards that feed on them.",
     "cards": [
-      {"id": "grave-rat", "count": 2},
+      {"id": "grave-rat", "count": 1},
       {"id": "dark-bargain", "count": 1},
       {"id": "gutter-bat", "count": 2},
-      {"id": "pall-bearer", "count": 2},
+      {"id": "pall-bearer", "count": 1},
       {"id": "bone-altar", "count": 2},
       {"id": "ravenous-urn", "count": 1},
       {"id": "wither", "count": 2},
       {"id": "cull-the-weak", "count": 2},
       {"id": "crypt-keeper", "count": 2},
       {"id": "night-stalker", "count": 2},
-      {"id": "blood-rite", "count": 2},
+      {"id": "blood-rite", "count": 1},
       {"id": "hex-snare", "count": 2},
       {"id": "undying-brute", "count": 2},
       {"id": "unearth", "count": 2},
       {"id": "soul-reaper", "count": 2},
-      {"id": "abyss-lord", "count": 2}
+      {"id": "abyss-lord", "count": 2},
+      {"id": "tithe-collector", "count": 1},
+      {"id": "hollow-twin", "count": 1},
+      {"id": "final-tithe", "count": 1}
+    ]
+  },
+  {
+    "id": "blue-slipstream",
+    "name": "Blue Slipstream",
+    "heroId": "eddy-savant",
+    "blurb": "Chain cheap spells in one turn: every second one costs less.",
+    "cards": [
+      {"id": "tide-sprite", "count": 2},
+      {"id": "frost-lock", "count": 2},
+      {"id": "negate", "count": 2},
+      {"id": "riptide", "count": 2},
+      {"id": "mist-dancer", "count": 2},
+      {"id": "waterlogged", "count": 2},
+      {"id": "undertow", "count": 1},
+      {"id": "foresight", "count": 2},
+      {"id": "scroll-keeper", "count": 2},
+      {"id": "frost-adept", "count": 2},
+      {"id": "seers-orb", "count": 2},
+      {"id": "tidal-surge", "count": 2},
+      {"id": "stillwater-bind", "count": 1},
+      {"id": "storm-drake", "count": 2},
+      {"id": "tide-colossus", "count": 1},
+      {"id": "quick-study", "count": 1},
+      {"id": "slipstream-adept", "count": 1},
+      {"id": "current-lens", "count": 1}
     ]
   }
 ]

@@ -10,6 +10,7 @@ import {
   canActivate,
   canAttack,
   canPlay,
+  costOf,
   createGame,
   decider,
   playTargets,
@@ -223,12 +224,12 @@ function shortText(def: CardDef): string {
   return parts.join('. ');
 }
 
-function cardFace(def: CardDef): string {
+function cardFace(def: CardDef, cost = def.cost): string {
   const foot =
     def.type === 'unit'
       ? `<span class="stats"><b class="atk">${def.attack}</b><b class="hp">${def.health}</b></span>`
       : `<span class="spell-tag">${TYPE_NAMES[def.type]}</span>`;
-  return `<span class="cost">${def.cost}</span>
+  return `<span class="cost${cost < def.cost ? ' cheaper' : ''}">${cost}</span>
     <span class="card-name">${esc(def.name)}</span>
     <span class="card-text">${esc(shortText(def))}</span>
     ${foot}`;
@@ -354,7 +355,7 @@ function renderHand(): string {
     const classes = ['card', def.faction];
     if (myMain() && canPlay(g, index)) classes.push('playable');
     if (selection?.kind === 'hand' && selection.index === index) classes.push('selected');
-    return `<button class="${classes.join(' ')}" data-act="hand" data-i="${index}">${cardFace(def)}</button>`;
+    return `<button class="${classes.join(' ')}" data-act="hand" data-i="${index}">${cardFace(def, costOf(g.players[ME], id))}</button>`;
   });
   const traps = g.players[ME].traps.map((id, index) => {
     const def = card(id);
@@ -382,11 +383,12 @@ function renderDetail(targets: Target[]): string {
   const sel = selection;
   if (sel?.kind === 'hand' && g.players[ME].hand[sel.index] !== undefined) {
     const def = card(g.players[ME].hand[sel.index]!);
-    title = `${def.name} · ${def.cost} mana · ${def.type === 'unit' ? `${def.attack}/${def.health}` : TYPE_NAMES[def.type]}`;
+    const cost = costOf(g.players[ME], def.id);
+    title = `${def.name} · ${cost} mana${cost < def.cost ? ` (was ${def.cost})` : ''} · ${def.type === 'unit' ? `${def.attack}/${def.health}` : TYPE_NAMES[def.type]}${def.signature ? ' · Signature' : ''}`;
     body = cardText(def) || 'No abilities.';
     if (!myMain()) action = '<span class="hint">Not now</span>';
     else if (!canPlay(g, sel.index)) {
-      const why = def.cost > spendable(g.players[ME]) ? 'Not enough mana' : def.type === 'unit' || def.type === 'artifact' ? 'No room' : 'Nothing for it to do';
+      const why = cost > spendable(g.players[ME]) ? 'Not enough mana' : def.type === 'unit' || def.type === 'artifact' ? 'No room' : 'Nothing for it to do';
       action = `<span class="hint">${why}</span>`;
     } else if (targets.length > 0) action = '<span class="hint go">Tap a target</span>';
     else action = `<button class="play" data-act="play">${def.type === 'trap' ? 'Set' : 'Play'}</button>`;

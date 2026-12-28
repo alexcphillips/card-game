@@ -545,3 +545,8 @@ button {
 #app { overflow-y: auto; }
 .picker { padding-bottom: 32px; }
 .deck { padding: 12px 14px; }
+
+/* A cost that something has lowered. */
+.cost.cheaper {
+  background: #3fbf7f;
+}

@@ -1,6 +1,6 @@
 # card-game
 
-A fast, small card battler for the browser, phone first. Five heroes, one per color (red rush, green growth, blue control, white legion, black rites), 30-card decks, mana that grows by one each turn, and matches of about nine rounds. Text-only cards for now.
+A fast, small card battler for the browser, phone first. Six heroes (one each for red, green, white and black, two for blue), each with a deck, 30-card decks, mana that grows by one each turn, and matches of about nine rounds. Text-only cards for now.
 
 ## Run
 
@@ -21,7 +21,7 @@ Needs Node 22.
 
 ## Rules
 
-**Start.** Each hero has 20 health. Both players may replace any cards of their opening hand once. The first player starts with 4 cards; the second with 5 and one spare mana that lasts until spent.
+**Start.** Each hero starts at its own health, 20 or more. Both players may replace any cards of their opening hand once. The first player starts with 4 cards; the second with 5 and one spare mana that lasts until spent.
 
 **Turn.** Mana goes up by one, to 10, and refills; draw a card; play cards before or after combat. At most 5 units and 3 artifacts on a side, and 8 cards in hand. Drawing from an empty deck hurts more each time.
 
@@ -46,7 +46,9 @@ Needs Node 22.
 - Artifact: stays in play with charges; one use on each of your turns, free, until the charges run out.
 - Trap: set from hand on your turn. It is hidden: to the opponent it still looks like a card in your hand and its mana looks unspent. Its mana is held back on each of your turns until it springs. You can disarm it to take the card and the mana back. Traps spring when the opponent plays a card, plays a unit, attacks or ends their turn, or when one of your units fights or dies. Negate counters the opponent's next spell, trap or artifact as it is played; units are never countered.
 
-**Heroes.** Each hero has a passive that is always on; there is no hero power to press.
+**Heroes.** Each hero has a passive that is always on (there is no hero power to press), its own starting health, and three signature cards themed on it. A signature card follows the same deck rules as any other card: its color must match the deck's hero, two copies at most.
+
+**Cost changes.** A card can cost less than its printed number: a hero passive can make every second spell or artifact of a turn cheaper, and some cards make the next card you play this turn cheaper. The hand shows the real cost. A trap always keeps its cost, because it holds that mana while it is set.
 
 **Other effects.** Attack triggers (each time the unit attacks), fight (two units deal damage to each other outside combat), sacrifice (destroy your own unit for a payoff), raise (return the strongest unit from your graveyard), destroy with a condition (attack at most or at least a number), and drain (damage the enemy hero and heal yours).
 

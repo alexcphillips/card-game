@@ -17,14 +17,14 @@
     "id": "tide-seer",
     "name": "Tide Seer",
     "faction": "blue",
-    "health": 20,
+    "health": 25,
     "passive": {"name": "Foresight", "kind": "trapDraw", "amount": 1}
   },
   {
     "id": "dawn-marshal",
     "name": "Dawn Marshal",
     "faction": "white",
-    "health": 20,
+    "health": 22,
     "passive": {"name": "Muster", "kind": "wideAttack", "units": 3, "attack": 1}
   },
   {
@@ -33,5 +33,12 @@
     "faction": "black",
     "health": 20,
     "passive": {"name": "Soul Tithe", "kind": "deathDrain", "amount": 1}
+  },
+  {
+    "id": "eddy-savant",
+    "name": "Eddy Savant",
+    "faction": "blue",
+    "health": 25,
+    "passive": {"name": "Slipstream", "kind": "combo", "types": ["spell", "artifact"], "every": 2, "discount": 1, "effect": {"type": "draw", "amount": 1}}
   }
 ]

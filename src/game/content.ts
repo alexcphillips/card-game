@@ -130,6 +130,8 @@ export function effectText(effect: Effect, onUnit = false): string {
       return `Destroy one of your units: ${effectText(effect.then)}`;
     case 'discard':
       return `Discard the cheapest unit in your hand: ${effectText(effect.then)}`;
+    case 'discountNext':
+      return `The next card you play this turn costs ${effect.amount} less.`;
   }
 }
 
@@ -156,6 +158,8 @@ export function trapText(rule: TrapRule): string {
   }
 }
 
+const ORDINALS: Record<number, string> = { 2: 'second', 3: 'third', 4: 'fourth' };
+
 export function passiveText(passive: Passive): string {
   switch (passive.kind) {
     case 'attackBurn':
@@ -168,6 +172,11 @@ export function passiveText(passive: Passive): string {
       return `When you attack with ${passive.units} or more units, they get ${signed(passive.attack)} attack this turn.`;
     case 'deathDrain':
       return `The first time one of your units dies each turn, drain ${passive.amount} from the enemy hero.`;
+    case 'combo': {
+      const kinds = passive.types.map((t) => TYPE_NAMES[t].toLowerCase()).join(' or ');
+      const then = passive.effect ? ` When you play it: ${effectText(passive.effect)}` : '';
+      return `Every ${ORDINALS[passive.every] ?? `${passive.every}th`} ${kinds} you play in a turn costs ${passive.discount} less.${then}`;
+    }
   }
 }
 
@@ -201,6 +210,8 @@ export function cardText(def: CardDef): string {
   if (text.includes('Debut:')) parts.push('(Debut happens when the unit is played.)');
   if (text.includes('Attack:')) parts.push('(Attack happens each time the unit is sent to attack.)');
   if (text.includes('Finale:')) parts.push('(Finale happens when the unit is destroyed.)');
+  if (text.includes('costs') && text.includes('less')) parts.push('(A trap always keeps its cost.)');
+  if (def.signature) parts.push(`(A signature card of ${hero(def.signature).name}.)`);
   if (def.type === 'trap') parts.push('(A set trap is hidden and holds its mana back each turn until it springs.)');
   return parts.join(' ');
 }

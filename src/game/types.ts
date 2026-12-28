@@ -56,7 +56,9 @@ export type Effect =
   /** Destroys one of your own units, then does something. `then` never takes a target. */
   | { type: 'sacrifice'; target: 'friendlyUnit'; then: Effect }
   /** Puts the cheapest unit in your hand into your graveyard, then does something. `then` never takes a target. */
-  | { type: 'discard'; then: Effect };
+  | { type: 'discard'; then: Effect }
+  /** The next card you play this turn costs less. Traps keep their cost. */
+  | { type: 'discountNext'; amount: number };
 
 /** What a set trap waits for, and what it does then. */
 export type TrapRule =
@@ -93,6 +95,8 @@ export interface CardDef {
   charges?: number;
   /** Made by other cards; never in a deck and never goes to the graveyard. */
   token?: boolean;
+  /** A signature card: the id of the hero it is themed on. Any hero of its color may use it. */
+  signature?: string;
 }
 
 /** A hero's standing ability. */
@@ -102,6 +106,8 @@ export type Passive = { name: string } & (
   | { kind: 'trapDraw'; amount: number }
   | { kind: 'wideAttack'; units: number; attack: number }
   | { kind: 'deathDrain'; amount: number }
+  /** Every `every`th card of these types played in a turn costs less, and `effect` (which never takes a target) follows it. */
+  | { kind: 'combo'; types: CardType[]; every: number; discount: number; effect?: Effect }
 );
 
 export interface HeroDef {
@@ -164,6 +170,10 @@ export interface PlayerState {
   graveyard: string[];
   /** A once-a-turn hero passive has already happened this turn. */
   passiveUsed: boolean;
+  /** Cards this player has played this turn, by type. */
+  played: Record<CardType, number>;
+  /** Mana off the next card this player plays this turn. */
+  discount: number;
   /** Draws attempted from an empty deck; each one hurts more than the last. */
   fatigue: number;
 }

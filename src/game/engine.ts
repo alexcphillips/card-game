@@ -32,6 +32,7 @@ export function cloneState(state: GameState, keepLog = true): GameState {
     graveyard: [...p.graveyard],
     board: p.board.map((u) => ({ ...u, keywords: [...u.keywords] })),
     artifacts: p.artifacts.map((a) => ({ ...a })),
+    played: { ...p.played },
   });
   return {
     ...state,
@@ -46,6 +47,23 @@ export function cloneState(state: GameState, keepLog = true): GameState {
 export const spendable = (player: PlayerState): number => player.mana + (player.gem ? 1 : 0);
 /** Mana held back for a player's set traps. */
 export const reserved = (player: PlayerState): number => player.traps.reduce((n, id) => n + card(id).cost, 0);
+
+/** Whether the card would be the one a combo passive pays off: the next of its types to reach the count. */
+function completesCombo(player: PlayerState, def: CardDef): boolean {
+  const passive = hero(player.heroId).passive;
+  if (passive.kind !== 'combo' || !passive.types.includes(def.type)) return false;
+  const before = passive.types.reduce((n, type) => n + player.played[type], 0);
+  return (before + 1) % passive.every === 0;
+}
+
+/** What a card would cost this player right now. A trap always keeps its cost, since it holds that mana while set. */
+export function costOf(player: PlayerState, cardId: string): number {
+  const def = card(cardId);
+  if (def.type === 'trap') return def.cost;
+  const passive = hero(player.heroId).passive;
+  const combo = passive.kind === 'combo' && completesCombo(player, def) ? passive.discount : 0;
+  return Math.max(0, def.cost - player.discount - combo);
+}
 
 function pay(player: PlayerState, cost: number): void {
   const fromMana = Math.min(player.mana, cost);
@@ -97,6 +115,8 @@ function newPlayer(deckId: string): PlayerState {
     artifacts: [],
     graveyard: [],
     passiveUsed: false,
+    played: { unit: 0, spell: 0, trap: 0, artifact: 0 },
+    discount: 0,
     fatigue: 0,
   };
 }
@@ -153,8 +173,11 @@ function startTurn(state: GameState): void {
   player.maxMana = Math.min(MAX_MANA, player.maxMana + 1);
   player.mana = Math.max(0, player.maxMana - reserved(player));
   state.attacked = false;
-  state.players[0].passiveUsed = false;
-  state.players[1].passiveUsed = false;
+  for (const side of state.players) {
+    side.passiveUsed = false;
+    side.played = { unit: 0, spell: 0, trap: 0, artifact: 0 };
+    side.discount = 0;
+  }
   for (const unit of player.board) {
     unit.exhausted = false;
     unit.keywords = unit.keywords.filter((k) => k !== 'ward');
@@ -351,7 +374,7 @@ export function canPlay(state: GameState, handIndex: number): boolean {
   const id = player.hand[handIndex];
   if (id === undefined) return false;
   const def = card(id);
-  if (def.cost > spendable(player)) return false;
+  if (costOf(player, id) > spendable(player)) return false;
   if (def.type === 'unit') return player.board.length < MAX_BOARD;
   if (def.type === 'artifact') return player.artifacts.length < MAX_ARTIFACTS;
   if (def.type === 'trap') return true;
@@ -452,6 +475,9 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
       return;
     case 'tempMana':
       player.mana += effect.amount;
+      return;
+    case 'discountNext':
+      player.discount += effect.amount;
       return;
     case 'draw':
       for (let i = 0; i < effect.amount; i++) drawCard(state, p);
@@ -633,11 +659,19 @@ export function applyAction(state: GameState, action: Action): GameState {
       const def = card(player.hand[action.handIndex]!);
       const targeted = def.type === 'unit' || def.type === 'spell' ? effectTargets(state, p, def.effect) : null;
       const target = checkTarget(targeted, action.target, def.name);
-      pay(player, def.cost);
+      const combo = completesCombo(player, def);
+      pay(player, costOf(player, def.id));
       player.hand.splice(action.handIndex, 1);
+      if (def.type !== 'trap') player.discount = 0;
+      player.played[def.type] += 1;
+      const comboPayoff = (): void => {
+        const passive = hero(player.heroId).passive;
+        if (combo && passive.kind === 'combo' && passive.effect) resolveEffect(state, p, passive.effect, undefined);
+      };
 
       if (def.type === 'unit') {
         log(state, p, `played ${def.name}${targetName(state, target)}`);
+        comboPayoff();
         const unit = newUnit(state, def);
         player.board.push(unit);
         const passive = hero(player.heroId).passive;
@@ -654,6 +688,7 @@ export function applyAction(state: GameState, action: Action): GameState {
 
       // A trap being set is secret unless it is countered.
       if (def.type !== 'trap') log(state, p, `played ${def.name}${targetName(state, target)}`);
+      comboPayoff();
       if (springTrap(state, foe, 'enemyCard')?.do === 'counter') {
         log(state, foe, `countered ${def.name}`);
         break;
