@@ -1,6 +1,6 @@
 # card-game
 
-A fast, small card battler for the browser, phone first. Eight heroes (two each for red, blue and white, one each for green and black), each with a deck, 30-card decks, mana that grows by one each turn, and matches of about nine rounds. Text-only cards for now.
+A fast, small card battler for the browser, phone first. Ten heroes, two for each color, each with a deck, 30-card decks, mana that grows by one each turn, and matches of about nine rounds. Text-only cards for now.
 
 ## Run
 

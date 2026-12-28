@@ -54,5 +54,19 @@
     "faction": "white",
     "health": 20,
     "ability": {"name": "First Muster", "kind": "opening", "effect": {"type": "summon", "cardId": "recruit", "count": 1}}
+  },
+  {
+    "id": "thicket-shaper",
+    "name": "Thicket Shaper",
+    "faction": "green",
+    "health": 20,
+    "ability": {"name": "Nurture", "kind": "power", "cost": 2, "effect": {"type": "buff", "attack": 1, "health": 1, "target": "friendlyUnit"}}
+  },
+  {
+    "id": "bone-speaker",
+    "name": "Bone Speaker",
+    "faction": "black",
+    "health": 25,
+    "ability": {"name": "Last Rites", "kind": "power", "cost": 3, "effect": {"type": "raise"}}
   }
 ]

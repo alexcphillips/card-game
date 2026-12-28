@@ -104,5 +104,11 @@
   { "id": "volley-master", "name": "Volley Master", "faction": "red", "type": "unit", "cost": 4, "attack": 3, "health": 4, "signature": "ash-marksman", "onAttack": { "type": "damageUnits", "amount": 1 } },
   { "id": "levy-veteran", "name": "Levy Veteran", "faction": "white", "type": "unit", "cost": 2, "attack": 2, "health": 2, "keywords": ["armor"], "signature": "levy-captain" },
   { "id": "drilled-ranks", "name": "Drilled Ranks", "faction": "white", "type": "spell", "cost": 2, "signature": "levy-captain", "effect": { "type": "buffAll", "attack": 0, "health": 2 } },
-  { "id": "quartermaster", "name": "Quartermaster", "faction": "white", "type": "unit", "cost": 3, "attack": 2, "health": 3, "signature": "levy-captain", "effect": {"type": "healHero", "amount": 2} }
+  { "id": "quartermaster", "name": "Quartermaster", "faction": "white", "type": "unit", "cost": 3, "attack": 2, "health": 3, "signature": "levy-captain", "effect": {"type": "healHero", "amount": 2} },
+  { "id": "seedling", "name": "Seedling", "faction": "green", "type": "unit", "cost": 1, "attack": 1, "health": 1, "signature": "thicket-shaper", "onAttack": { "type": "buffSelf", "attack": 1, "health": 1 } },
+  { "id": "thorn-coat", "name": "Thorn Coat", "faction": "green", "type": "spell", "cost": 2, "signature": "thicket-shaper", "effect": { "type": "buff", "attack": 1, "health": 1, "keywords": ["armor"], "target": "friendlyUnit" } },
+  { "id": "thicket-stalker", "name": "Thicket Stalker", "faction": "green", "type": "unit", "cost": 4, "attack": 3, "health": 4, "keywords": ["trample"], "signature": "thicket-shaper" },
+  { "id": "feed-the-barrow", "name": "Feed the Barrow", "faction": "black", "type": "spell", "cost": 1, "signature": "bone-speaker", "effect": { "type": "discard", "then": { "type": "draw", "amount": 2 } } },
+  { "id": "barrow-hound", "name": "Barrow Hound", "faction": "black", "type": "unit", "cost": 2, "attack": 2, "health": 2, "signature": "bone-speaker", "finale": {"type": "drain", "amount": 2} },
+  { "id": "barrow-giant", "name": "Barrow Giant", "faction": "black", "type": "unit", "cost": 6, "attack": 6, "health": 5, "keywords": ["drain"], "signature": "bone-speaker" }
 ]

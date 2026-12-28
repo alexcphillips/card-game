@@ -207,5 +207,58 @@
       {"id": "levy-veteran", "count": 1},
       {"id": "quartermaster", "count": 1}
     ]
+  },
+  {
+    "id": "green-nurture",
+    "name": "Green Nurture",
+    "heroId": "thicket-shaper",
+    "blurb": "Grow one unit a little every turn until nothing can block it.",
+    "cards": [
+      {"id": "feral-surge", "count": 2},
+      {"id": "sprout-tender", "count": 2},
+      {"id": "thornback-boar", "count": 2},
+      {"id": "web-spinner", "count": 1},
+      {"id": "bark-warden", "count": 2},
+      {"id": "bloom", "count": 1},
+      {"id": "trail-stalker", "count": 2},
+      {"id": "maul", "count": 2},
+      {"id": "verdant-totem", "count": 2},
+      {"id": "elder-stag", "count": 1},
+      {"id": "canopy-sage", "count": 2},
+      {"id": "ironbark-giant", "count": 2},
+      {"id": "tusked-behemoth", "count": 2},
+      {"id": "ancient-treant", "count": 2},
+      {"id": "canopy-titan", "count": 2},
+      {"id": "thorn-coat", "count": 1},
+      {"id": "thicket-stalker", "count": 1},
+      {"id": "seedling", "count": 1}
+    ]
+  },
+  {
+    "id": "black-barrow",
+    "name": "Black Barrow",
+    "heroId": "bone-speaker",
+    "blurb": "Fill your graveyard, then bring back the biggest thing in it.",
+    "cards": [
+      {"id": "grave-rat", "count": 1},
+      {"id": "dark-bargain", "count": 1},
+      {"id": "gutter-bat", "count": 2},
+      {"id": "pall-bearer", "count": 1},
+      {"id": "bone-altar", "count": 2},
+      {"id": "ravenous-urn", "count": 1},
+      {"id": "wither", "count": 2},
+      {"id": "cull-the-weak", "count": 2},
+      {"id": "crypt-keeper", "count": 2},
+      {"id": "night-stalker", "count": 2},
+      {"id": "blood-rite", "count": 1},
+      {"id": "hex-snare", "count": 2},
+      {"id": "undying-brute", "count": 2},
+      {"id": "unearth", "count": 2},
+      {"id": "soul-reaper", "count": 2},
+      {"id": "abyss-lord", "count": 2},
+      {"id": "barrow-hound", "count": 1},
+      {"id": "feed-the-barrow", "count": 1},
+      {"id": "barrow-giant", "count": 1}
+    ]
   }
 ]

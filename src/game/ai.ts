@@ -1,9 +1,9 @@
 // The computer opponent. In its main phase it tries each choice on a copy of the match, scores the
 // result, and takes the best; for an attack it also plays out the blocks it expects. It never sees
 // the other player's set traps.
-import { card } from './content';
+import { card, hero } from './content';
 import { applyAction, canAttack, canBlock, cloneState, decider, has, legalActions, other } from './engine';
-import type { Action, Block, CardDef, GameState, PlayerId, Unit } from './types';
+import type { Action, Block, CardDef, GameState, PlayerId, PlayerState, Unit } from './types';
 
 export interface AiStyle {
   /** How much the enemy hero's health is worth next to its own. */
@@ -58,6 +58,14 @@ const outgrown = (def: CardDef, maxMana: number): boolean => def.type === 'unit'
 /** What one charge of an artifact is worth. A discard artifact's charge is cheap, so the AI spends it on an outgrown unit. */
 const chargeValue = (cardId: string): number => (card(cardId).effect?.type === 'discard' ? DISCARD_CHARGE_VALUE : 1);
 
+/** What an unused once-a-game power is worth, so the AI keeps it until using it gains more than this. */
+const ONCE_POWER_VALUE = 7;
+
+function holdsOncePower(player: PlayerState): boolean {
+  const ability = hero(player.heroId).ability;
+  return ability.kind === 'power' && ability.oncePerGame === true && !player.powerUsed;
+}
+
 function score(state: GameState, me: PlayerId, style: AiStyle): number {
   if (state.winner === me) return WIN;
   if (state.winner !== null) return -WIN;
@@ -70,6 +78,7 @@ function score(state: GameState, me: PlayerId, style: AiStyle): number {
   for (const id of mine.hand) total += outgrown(card(id), mine.maxMana) ? OUTGROWN_CARD_VALUE : CARD_VALUE;
   total += mine.maxMana * 1.5 - theirs.deck.length * 0.05;
   for (const id of mine.traps) total += 1 + card(id).cost * 0.5;
+  if (holdsOncePower(mine)) total += ONCE_POWER_VALUE;
   for (const a of mine.artifacts) total += a.charges * chargeValue(a.cardId);
   for (const a of theirs.artifacts) total -= a.charges * chargeValue(a.cardId);
   return total;

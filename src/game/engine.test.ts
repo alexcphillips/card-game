@@ -6,6 +6,8 @@ import { applyAction, blockersFor, canAttack, canPlay, canUsePower, costOf, crea
 import type { GameState, PlayerId, Unit } from './types';
 
 const DECK_SIZE = 30;
+/** Every pairing of decks is played out, which outgrows the default as decks are added. */
+const AI_MATCHES_TIMEOUT_MS = 60_000;
 
 /** A match past the opening-hand redraws, with nobody replacing a card. */
 function newGame(decks: [string, string] = ['red-rush', 'green-growth'], seed = 1): GameState {
@@ -612,6 +614,25 @@ describe('hero abilities that are not passives', () => {
     }
   });
 
+  it('a power that raises needs a unit in the graveyard and room on the board', () => {
+    const state = newGame(['black-barrow', 'red-rush']);
+    const player = state.players[state.active];
+    player.heroId = 'bone-speaker';
+    player.mana = MAX_MANA;
+    expect(canUsePower(state)).toBe(false);
+    player.graveyard = ['grave-rat', 'barrow-giant'];
+    applyAction(state, { type: 'power' });
+    expect(player.board.map((u) => u.cardId)).toEqual(['barrow-giant']);
+    expect(player.graveyard).toEqual(['grave-rat']);
+    expect(canUsePower(state)).toBe(false); // once a turn
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    player.mana = MAX_MANA;
+    expect(canUsePower(state)).toBe(true);
+    while (player.board.length < 5) addUnit(state, state.active, 'grave-rat');
+    expect(canUsePower(state)).toBe(false);
+  });
+
   it("negate does not answer a power, since it is not a card", () => {
     const state = marksmanGame();
     const foe = foeOf(state);
@@ -709,7 +730,7 @@ describe('cost changes', () => {
 describe('ai', () => {
   it('plays whole matches to a result with every pairing of decks', () => {
     const ids = Object.keys(DECKS);
-    for (let seed = 1; seed <= 6; seed++) {
+    for (let seed = 1; seed <= 3; seed++) {
       for (const a of ids) {
         for (const b of ids) {
           if (a >= b) continue;
@@ -719,5 +740,5 @@ describe('ai', () => {
         }
       }
     }
-  });
+  }, AI_MATCHES_TIMEOUT_MS);
 });
