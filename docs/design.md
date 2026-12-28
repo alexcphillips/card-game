@@ -71,4 +71,6 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **Signature cards obey the color and deck rules** like any other card. They are not locked to their hero: another hero of the same color may use them, so a signature card must be good with its own hero's passive without being useless away from it.
 - **Starting health is a balance lever for the hero, not the color.** A hero whose plan is slow gets more of it, so the cards themselves don't have to be bent out of their color to survive.
 - **Cost changes belong to blue.** They last one turn at most and never touch a trap, whose held mana has to stay the number on the card. A hero passive that counts cards counts them within a turn, so the turn is the unit a player plans around.
+- **A hero has one ability, of one kind: a passive, an opening or a power.** The kind is part of how the hero plays: a passive shapes every turn, an opening shapes the first few, and a power gives the player something to do with spare mana. Whatever the kind, its effect has to be one the hero's color is allowed.
+- **A power is not a card.** It can't be countered and doesn't count toward anything that counts cards, so it stays reliable and never feeds another hero's ability.
 

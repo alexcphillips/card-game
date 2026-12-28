@@ -98,5 +98,11 @@
   { "id": "final-tithe", "name": "Final Tithe", "faction": "black", "type": "spell", "cost": 4, "signature": "grave-warden", "effect": { "type": "drain", "amount": 4 } },
   { "id": "quick-study", "name": "Quick Study", "faction": "blue", "type": "spell", "cost": 1, "signature": "eddy-savant", "effect": { "type": "draw", "amount": 1 } },
   { "id": "slipstream-adept", "name": "Slipstream Adept", "faction": "blue", "type": "unit", "cost": 2, "attack": 2, "health": 2, "signature": "eddy-savant", "effect": { "type": "discountNext", "amount": 1 } },
-  { "id": "current-lens", "name": "Current Lens", "faction": "blue", "type": "artifact", "cost": 2, "charges": 3, "signature": "eddy-savant", "effect": { "type": "discountNext", "amount": 1 } }
+  { "id": "current-lens", "name": "Current Lens", "faction": "blue", "type": "artifact", "cost": 2, "charges": 3, "signature": "eddy-savant", "effect": { "type": "discountNext", "amount": 1 } },
+  { "id": "tinder-scout", "name": "Tinder Scout", "faction": "red", "type": "unit", "cost": 1, "attack": 1, "health": 2, "keywords": ["sneak"], "signature": "ash-marksman" },
+  { "id": "flash-powder", "name": "Flash Powder", "faction": "red", "type": "spell", "cost": 1, "signature": "ash-marksman", "effect": { "type": "tempMana", "amount": 2 } },
+  { "id": "volley-master", "name": "Volley Master", "faction": "red", "type": "unit", "cost": 4, "attack": 3, "health": 4, "signature": "ash-marksman", "onAttack": { "type": "damageUnits", "amount": 1 } },
+  { "id": "levy-veteran", "name": "Levy Veteran", "faction": "white", "type": "unit", "cost": 2, "attack": 2, "health": 2, "keywords": ["armor"], "signature": "levy-captain" },
+  { "id": "drilled-ranks", "name": "Drilled Ranks", "faction": "white", "type": "spell", "cost": 2, "signature": "levy-captain", "effect": { "type": "buffAll", "attack": 0, "health": 2 } },
+  { "id": "quartermaster", "name": "Quartermaster", "faction": "white", "type": "unit", "cost": 3, "attack": 2, "health": 3, "signature": "levy-captain", "effect": {"type": "healHero", "amount": 2} }
 ]

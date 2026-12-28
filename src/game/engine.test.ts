@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AI_STYLES, playOut } from './ai';
-import { colorBreaks, deckBreaks, MAX_UNIT_COST, MECHANIC_COLORS, passiveBreaks, statBudget } from './colors';
-import { CARDS, DECKS, HEROES, card, cardText, hero, passiveText } from './content';
-import { applyAction, blockersFor, canAttack, canPlay, costOf, createGame, decider, effectTargets, MAX_MANA, spendable } from './engine';
+import { colorBreaks, deckBreaks, MAX_UNIT_COST, MECHANIC_COLORS, abilityBreaks, statBudget } from './colors';
+import { CARDS, DECKS, HEROES, card, cardText, hero, abilityText } from './content';
+import { applyAction, blockersFor, canAttack, canPlay, canUsePower, costOf, createGame, legalActions, powerTargets, decider, effectTargets, MAX_MANA, spendable } from './engine';
 import type { GameState, PlayerId, Unit } from './types';
 
 const DECK_SIZE = 30;
@@ -85,8 +85,8 @@ describe('content', () => {
       if (def.type !== 'unit') expect(cardText(def), def.id).not.toBe('');
     }
     for (const h of Object.values(HEROES)) {
-      expect(passiveText(h.passive)).not.toContain('undefined');
-      expect(passiveBreaks(h), `${h.id}'s passive uses a mechanic ${h.faction} is not allowed`).toEqual([]);
+      expect(abilityText(h.ability)).not.toContain('undefined');
+      expect(abilityBreaks(h), `${h.id}'s passive uses a mechanic ${h.faction} is not allowed`).toEqual([]);
     }
   });
 
@@ -537,6 +537,90 @@ describe('hero passives', () => {
     applyAction(black, { type: 'end' });
     expect(black.players[me].health).toBe(11);
     expect(black.players[blackFoe].health).toBe(19);
+  });
+});
+
+describe('hero abilities that are not passives', () => {
+  it('an opening happens once, after the opening hands and before the first turn', () => {
+    const state = createGame(['white-muster', 'red-rush'], 3);
+    expect(state.players[0].board).toEqual([]);
+    applyAction(state, { type: 'mulligan', replace: [] });
+    expect(state.players[0].board).toEqual([]);
+    applyAction(state, { type: 'mulligan', replace: [] });
+    expect(state.players[0].board.map((u) => u.cardId)).toEqual(['recruit']);
+    expect(state.players[1].board).toEqual([]);
+    expect(abilityText(hero('levy-captain').ability)).toMatch(/^Before the game starts: Summon a/);
+    for (let i = 0; i < 4; i++) applyAction(state, { type: 'end' });
+    expect(state.players[0].board).toHaveLength(1);
+  });
+
+  /** A match where the player to move is the red hero with the power. */
+  function marksmanGame(): GameState {
+    const state = newGame(['red-volley', 'green-growth']);
+    state.players[state.active].heroId = 'ash-marksman';
+    state.players[foeOf(state)].heroId = 'grove-keeper';
+    return state;
+  }
+
+  it('a power costs mana, takes its target, and is used once a turn', () => {
+    const state = marksmanGame();
+    const me = state.active;
+    const player = state.players[me];
+    const foe = foeOf(state);
+    const cost = (hero('ash-marksman').ability as { cost: number }).cost;
+    player.gem = false;
+    player.mana = cost - 1;
+    expect(canUsePower(state)).toBe(false);
+    player.mana = cost + 1;
+    const sprout = addUnit(state, foe, 'sprout-tender');
+    expect(powerTargets(state)).toEqual(
+      expect.arrayContaining([
+        { kind: 'hero', player: foe },
+        { kind: 'unit', uid: sprout.uid },
+      ]),
+    );
+    expect(() => applyAction(state, { type: 'power' })).toThrow();
+    expect(legalActions(state).filter((a) => a.type === 'power')).toHaveLength(2);
+
+    const foeHealth = state.players[foe].health;
+    applyAction(state, { type: 'power', target: { kind: 'hero', player: foe } });
+    expect(state.players[foe].health).toBe(foeHealth - 1);
+    expect(player.mana).toBe(1);
+    expect(canUsePower(state)).toBe(false);
+    expect(player.played).toEqual({ unit: 0, spell: 0, trap: 0, artifact: 0 }); // a power is not a card
+
+    applyAction(state, { type: 'end' });
+    expect(canUsePower(state)).toBe(false); // the other hero has no power
+    applyAction(state, { type: 'end' });
+    expect(canUsePower(state)).toBe(true);
+  });
+
+  it('a once-a-game power does not come back', () => {
+    const ability = hero('ash-marksman').ability as { oncePerGame?: boolean };
+    ability.oncePerGame = true;
+    try {
+      const state = marksmanGame();
+      const foe = foeOf(state);
+      state.players[state.active].mana = MAX_MANA;
+      applyAction(state, { type: 'power', target: { kind: 'hero', player: foe } });
+      applyAction(state, { type: 'end' });
+      applyAction(state, { type: 'end' });
+      expect(canUsePower(state)).toBe(false);
+      expect(abilityText(hero('ash-marksman').ability)).toContain('once a game');
+    } finally {
+      delete ability.oncePerGame;
+    }
+  });
+
+  it("negate does not answer a power, since it is not a card", () => {
+    const state = marksmanGame();
+    const foe = foeOf(state);
+    state.players[foe].traps = ['negate'];
+    state.players[state.active].mana = MAX_MANA;
+    const foeHealth = state.players[foe].health;
+    applyAction(state, { type: 'power', target: { kind: 'hero', player: foe } });
+    expect(state.players[foe].traps).toEqual(['negate']);
+    expect(state.players[foe].health).toBe(foeHealth - 1);
   });
 });
 

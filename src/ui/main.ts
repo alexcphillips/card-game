@@ -2,7 +2,7 @@
 // is always player 0. The whole screen is redrawn from the game state after every action; taps are
 // read from data-act.
 import { AI_STYLES, chooseAction } from '../game/ai';
-import { DECKS, KEYWORD_NAMES, KEYWORD_RULES, STUN_RULE, TYPE_NAMES, card, cardText, effectsText, hero, passiveText } from '../game/content';
+import { DECKS, KEYWORD_NAMES, KEYWORD_RULES, STUN_RULE, TYPE_NAMES, card, cardText, effectsText, hero, abilityText } from '../game/content';
 import {
   activateTargets,
   applyAction,
@@ -10,16 +10,18 @@ import {
   canActivate,
   canAttack,
   canPlay,
+  canUsePower,
   costOf,
   createGame,
   decider,
   playTargets,
+  powerTargets,
   reserved,
   sameTarget,
   spendable,
   unitAttack,
 } from '../game/engine';
-import type { Action, Artifact, CardDef, GameState, PlayerId, Target, Unit } from '../game/types';
+import type { Ability, Action, Artifact, CardDef, GameState, PlayerId, Target, Unit } from '../game/types';
 
 const ME: PlayerId = 0;
 const AI: PlayerId = 1;
@@ -31,7 +33,7 @@ type Selection =
   | { kind: 'trap'; index: number }
   | { kind: 'artifact'; uid: number }
   | { kind: 'inspect'; uid: number }
-  | { kind: 'passive'; player: PlayerId };
+  | { kind: 'ability'; player: PlayerId };
 
 let game: GameState | null = null;
 let selection: Selection | null = null;
@@ -97,6 +99,7 @@ function currentTargets(): Target[] {
   if (!game || !myMain() || !selection) return [];
   if (selection.kind === 'hand') return canPlay(game, selection.index) ? playTargets(game, selection.index) : [];
   if (selection.kind === 'artifact') return canActivate(game, selection.uid) ? activateTargets(game, selection.uid) : [];
+  if (selection.kind === 'ability' && selection.player === ME) return canUsePower(game) ? powerTargets(game) : [];
   return [];
 }
 
@@ -104,6 +107,7 @@ function aim(target: Target): boolean {
   if (!selection || !currentTargets().some((t) => sameTarget(t, target))) return false;
   if (selection.kind === 'hand') act({ type: 'play', handIndex: selection.index, target });
   else if (selection.kind === 'artifact') act({ type: 'activate', artifact: selection.uid, target });
+  else if (selection.kind === 'ability') act({ type: 'power', target });
   return true;
 }
 
@@ -175,6 +179,9 @@ app.addEventListener('click', (event) => {
     case 'use':
       if (game && selection?.kind === 'artifact' && canActivate(game, selection.uid)) return act({ type: 'activate', artifact: selection.uid });
       break;
+    case 'usepower':
+      if (game && myMain() && selection?.kind === 'ability' && selection.player === ME && canUsePower(game)) return act({ type: 'power' });
+      break;
     case 'artifact': {
       const uid = Number(data.uid);
       selection = selection?.kind === 'artifact' && selection.uid === uid ? null : { kind: 'artifact', uid };
@@ -189,8 +196,8 @@ app.addEventListener('click', (event) => {
       selection = null;
       break;
     }
-    case 'passive':
-      selection = { kind: 'passive', player: Number(data.p) as PlayerId };
+    case 'ability':
+      selection = { kind: 'ability', player: Number(data.p) as PlayerId };
       break;
     case 'go':
       tapGo();
@@ -208,7 +215,7 @@ function renderPicker(): string {
       const h = hero(d.heroId);
       return `<button class="deck ${h.faction}" data-act="pick-deck" data-deck="${d.id}">
         <span class="deck-name">${esc(d.name)}</span>
-        <span class="deck-hero">${esc(h.name)} · ${esc(h.passive.name)}: ${esc(passiveText(h.passive))}</span>
+        <span class="deck-hero">${esc(h.name)} · ${esc(h.ability.name)}: ${esc(abilityText(h.ability))}</span>
         <span class="deck-blurb">${esc(d.blurb)}</span>
       </button>`;
     })
@@ -222,6 +229,12 @@ function shortText(def: CardDef): string {
   const text = effectsText(def);
   if (text) parts.push(text);
   return parts.join('. ');
+}
+
+/** The small label under a hero's ability name: what kind it is, or what a power costs. */
+function abilityTag(ability: Ability): string {
+  if (ability.kind === 'power') return `${ability.cost} mana`;
+  return ability.kind === 'opening' ? 'opening' : 'passive';
 }
 
 function cardFace(def: CardDef, cost = def.cost): string {
@@ -329,8 +342,8 @@ function renderHero(owner: PlayerId, targets: Target[]): string {
   const shownMana = owner === ME ? player.mana : player.mana + held;
   const pips = Array.from({ length: player.maxMana }, (_, i) => `<i class="${i < shownMana ? 'full' : ''}"></i>`).join('');
   const extras = [player.gem ? '+1 spare' : '', owner === ME && held > 0 ? `${held} held` : ''].filter(Boolean).join(' · ');
-  const power = `<button class="power" data-act="passive" data-p="${owner}">
-      <span>${esc(def.passive.name)}</span><small>passive</small></button>`;
+  const power = `<button class="power" data-act="ability" data-p="${owner}">
+      <span>${esc(def.ability.name)}</span><small>${abilityTag(def.ability)}</small></button>`;
   const go = goLabel();
   const end =
     owner === ME
@@ -412,10 +425,16 @@ function renderDetail(targets: Target[]): string {
     const { unit } = findUnit(sel.uid)!;
     title = `${card(unit.cardId).name} · ${unitAttack(unit)}/${unit.health}`;
     body = unitNotes(unit);
-  } else if (sel?.kind === 'passive') {
+  } else if (sel?.kind === 'ability') {
     const owner = hero(g.players[sel.player].heroId);
-    title = `${owner.passive.name} · ${owner.name}'s passive`;
-    body = passiveText(owner.passive);
+    title = `${owner.ability.name} · ${owner.name}'s ${owner.ability.kind === 'power' ? 'power' : owner.ability.kind === 'opening' ? 'opening' : 'passive'}`;
+    body = abilityText(owner.ability);
+    if (owner.ability.kind === 'power' && sel.player === ME) {
+      if (myMain() && canUsePower(g)) {
+        action = targets.length > 0 ? '<span class="hint go">Tap a target</span>' : '<button class="play" data-act="usepower">Use</button>';
+      } else if (g.players[ME].powerUsed) action = `<span class="hint">Used this ${owner.ability.oncePerGame ? 'game' : 'turn'}</span>`;
+      else if (myMain()) action = '<span class="hint">Not enough mana</span>';
+    }
   }
 
   if (!title) {

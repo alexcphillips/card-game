@@ -99,8 +99,8 @@ export interface CardDef {
   signature?: string;
 }
 
-/** A hero's standing ability. */
-export type Passive = { name: string } & (
+/** A hero's one ability: a standing passive, something that happens before the game starts, or a power the player uses. */
+export type Ability = { name: string } & (
   | { kind: 'attackBurn'; amount: number }
   | { kind: 'bigUnitBuff'; minCost: number; attack: number; health: number }
   | { kind: 'trapDraw'; amount: number }
@@ -108,6 +108,10 @@ export type Passive = { name: string } & (
   | { kind: 'deathDrain'; amount: number }
   /** Every `every`th card of these types played in a turn costs less, and `effect` (which never takes a target) follows it. */
   | { kind: 'combo'; types: CardType[]; every: number; discount: number; effect?: Effect }
+  /** Happens once, after the opening hands are settled and before the first turn. `effect` never takes a target. */
+  | { kind: 'opening'; effect: Effect }
+  /** Used by the player in their own turn for mana, once a turn or once a game. `effect` may take a target. */
+  | { kind: 'power'; cost: number; oncePerGame?: boolean; effect: Effect }
 );
 
 export interface HeroDef {
@@ -115,7 +119,7 @@ export interface HeroDef {
   name: string;
   faction: Faction;
   health: number;
-  passive: Passive;
+  ability: Ability;
 }
 
 export interface DeckDef {
@@ -170,6 +174,8 @@ export interface PlayerState {
   graveyard: string[];
   /** A once-a-turn hero passive has already happened this turn. */
   passiveUsed: boolean;
+  /** The hero's power has been used: this turn, or this game for a once-a-game power. */
+  powerUsed: boolean;
   /** Cards this player has played this turn, by type. */
   played: Record<CardType, number>;
   /** Mana off the next card this player plays this turn. */
@@ -217,6 +223,8 @@ export type Action =
   /** Takes a set trap back into hand and frees its mana. */
   | { type: 'disarm'; trapIndex: number }
   | { type: 'activate'; artifact: number; target?: Target }
+  /** Uses the hero's power. */
+  | { type: 'power'; target?: Target }
   | { type: 'attack'; attackers: number[] }
   | { type: 'block'; blocks: Block[] }
   | { type: 'end' };

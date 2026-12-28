@@ -2,7 +2,7 @@
 import cardsJson from '../../content/cards.json';
 import heroesJson from '../../content/heroes.json';
 import decksJson from '../../content/decks.json';
-import type { CardDef, CardType, DeckDef, Effect, HeroDef, Keyword, Passive, TrapRule } from './types';
+import type { CardDef, CardType, DeckDef, Effect, HeroDef, Keyword, Ability, TrapRule } from './types';
 
 const byId = <T extends { id: string }>(list: T[]): Record<string, T> =>
   Object.fromEntries(list.map((x) => [x.id, x]));
@@ -160,7 +160,7 @@ export function trapText(rule: TrapRule): string {
 
 const ORDINALS: Record<number, string> = { 2: 'second', 3: 'third', 4: 'fourth' };
 
-export function passiveText(passive: Passive): string {
+export function abilityText(passive: Ability): string {
   switch (passive.kind) {
     case 'attackBurn':
       return `At the end of your turn, if you attacked, deal ${passive.amount} damage to the enemy hero.`;
@@ -172,6 +172,10 @@ export function passiveText(passive: Passive): string {
       return `When you attack with ${passive.units} or more units, they get ${signed(passive.attack)} attack this turn.`;
     case 'deathDrain':
       return `The first time one of your units dies each turn, drain ${passive.amount} from the enemy hero.`;
+    case 'opening':
+      return `Before the game starts: ${effectText(passive.effect)}`;
+    case 'power':
+      return `${passive.cost} mana, once a ${passive.oncePerGame ? 'game' : 'turn'}: ${effectText(passive.effect)}`;
     case 'combo': {
       const kinds = passive.types.map((t) => TYPE_NAMES[t].toLowerCase()).join(' or ');
       const then = passive.effect ? ` When you play it: ${effectText(passive.effect)}` : '';

@@ -192,10 +192,15 @@ export function mechanicsOf(def: CardDef): Mechanic[] {
   return [...new Set(found)];
 }
 
-/** The mechanics a hero's passive uses that its color is not allowed. */
-export function passiveBreaks(heroDef: HeroDef): Mechanic[] {
-  const passive = heroDef.passive;
-  const found: Mechanic[] = passive.kind === 'combo' ? ['discount', ...(passive.effect ? effectMechanics(passive.effect, false) : [])] : [];
+/** The mechanics a hero's ability uses that its color is not allowed. */
+export function abilityBreaks(heroDef: HeroDef): Mechanic[] {
+  const passive = heroDef.ability;
+  const found: Mechanic[] =
+    passive.kind === 'combo'
+      ? ['discount', ...(passive.effect ? effectMechanics(passive.effect, false) : [])]
+      : passive.kind === 'opening' || passive.kind === 'power'
+        ? effectMechanics(passive.effect, false)
+        : [];
   return found.filter((m) => !MECHANIC_COLORS[m].includes(heroDef.faction));
 }
 

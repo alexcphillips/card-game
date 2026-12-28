@@ -155,5 +155,57 @@
       {"id": "slipstream-adept", "count": 1},
       {"id": "current-lens", "count": 1}
     ]
+  },
+  {
+    "id": "red-volley",
+    "name": "Red Volley",
+    "heroId": "ash-marksman",
+    "blurb": "Fast units backed by a shot from your hero every turn.",
+    "cards": [
+      {"id": "cinder-imp", "count": 1},
+      {"id": "fuse-runner", "count": 2},
+      {"id": "spark", "count": 2},
+      {"id": "ash-raider", "count": 2},
+      {"id": "kiln-hound", "count": 2},
+      {"id": "war-drummer", "count": 2},
+      {"id": "scorch", "count": 1},
+      {"id": "tripwire-blast", "count": 2},
+      {"id": "ember-brazier", "count": 2},
+      {"id": "flame-lancer", "count": 2},
+      {"id": "smoke-stalker", "count": 2},
+      {"id": "blast-carrier", "count": 2},
+      {"id": "slag-brute", "count": 1},
+      {"id": "pyre-dancer", "count": 2},
+      {"id": "magma-wyrm", "count": 2},
+      {"id": "flash-powder", "count": 1},
+      {"id": "tinder-scout", "count": 1},
+      {"id": "volley-master", "count": 1}
+    ]
+  },
+  {
+    "id": "white-muster",
+    "name": "White Muster",
+    "heroId": "levy-captain",
+    "blurb": "Start with a soldier in play and keep the line growing.",
+    "cards": [
+      {"id": "field-medic", "count": 1},
+      {"id": "hold-the-line", "count": 2},
+      {"id": "shield-bearer", "count": 1},
+      {"id": "drill-sergeant", "count": 2},
+      {"id": "call-to-arms", "count": 1},
+      {"id": "reinforcements", "count": 2},
+      {"id": "second-wind", "count": 2},
+      {"id": "healers-satchel", "count": 2},
+      {"id": "banner-knight", "count": 2},
+      {"id": "sky-lancer", "count": 2},
+      {"id": "gallant-vow", "count": 2},
+      {"id": "topple-the-mighty", "count": 2},
+      {"id": "watch-captain", "count": 2},
+      {"id": "high-marshal", "count": 2},
+      {"id": "dawn-seraph", "count": 2},
+      {"id": "drilled-ranks", "count": 1},
+      {"id": "levy-veteran", "count": 1},
+      {"id": "quartermaster", "count": 1}
+    ]
   }
 ]

@@ -50,7 +50,7 @@ export const reserved = (player: PlayerState): number => player.traps.reduce((n,
 
 /** Whether the card would be the one a combo passive pays off: the next of its types to reach the count. */
 function completesCombo(player: PlayerState, def: CardDef): boolean {
-  const passive = hero(player.heroId).passive;
+  const passive = hero(player.heroId).ability;
   if (passive.kind !== 'combo' || !passive.types.includes(def.type)) return false;
   const before = passive.types.reduce((n, type) => n + player.played[type], 0);
   return (before + 1) % passive.every === 0;
@@ -60,7 +60,7 @@ function completesCombo(player: PlayerState, def: CardDef): boolean {
 export function costOf(player: PlayerState, cardId: string): number {
   const def = card(cardId);
   if (def.type === 'trap') return def.cost;
-  const passive = hero(player.heroId).passive;
+  const passive = hero(player.heroId).ability;
   const combo = passive.kind === 'combo' && completesCombo(player, def) ? passive.discount : 0;
   return Math.max(0, def.cost - player.discount - combo);
 }
@@ -115,6 +115,7 @@ function newPlayer(deckId: string): PlayerState {
     artifacts: [],
     graveyard: [],
     passiveUsed: false,
+    powerUsed: false,
     played: { unit: 0, spell: 0, trap: 0, artifact: 0 },
     discount: 0,
     fatigue: 0,
@@ -175,6 +176,8 @@ function startTurn(state: GameState): void {
   state.attacked = false;
   for (const side of state.players) {
     side.passiveUsed = false;
+    const ability = hero(side.heroId).ability;
+    if (ability.kind !== 'power' || !ability.oncePerGame) side.powerUsed = false;
     side.played = { unit: 0, spell: 0, trap: 0, artifact: 0 };
     side.discount = 0;
   }
@@ -252,7 +255,7 @@ function springTrap(state: GameState, owner: PlayerId, when: TrapRule['when']): 
   if (index < 0) return null;
   const def = card(player.traps.splice(index, 1)[0]!);
   log(state, owner, `sprang ${def.name}`);
-  const passive = hero(player.heroId).passive;
+  const passive = hero(player.heroId).ability;
   if (passive.kind === 'trapDraw') for (let i = 0; i < passive.amount; i++) drawCard(state, owner);
   return def.trap ?? null;
 }
@@ -295,7 +298,7 @@ function settle(state: GameState): void {
         if (!def.token) player.graveyard.push(def.id);
         log(state, p, `lost ${def.name}`);
         if (def.finale) resolveEffect(state, p, def.finale, undefined, unit);
-        const passive = hero(player.heroId).passive;
+        const passive = hero(player.heroId).ability;
         if (passive.kind === 'deathDrain' && !player.passiveUsed) {
           player.passiveUsed = true;
           resolveEffect(state, p, { type: 'drain', amount: passive.amount }, undefined);
@@ -401,6 +404,20 @@ export function activateTargets(state: GameState, uid: number): Target[] {
   const artifact = state.players[state.active].artifacts.find((a) => a.uid === uid);
   if (!artifact) return [];
   return effectTargets(state, state.active, card(artifact.cardId).effect) ?? [];
+}
+
+/** Whether the active player can use their hero's power right now. */
+export function canUsePower(state: GameState): boolean {
+  if (!inMain(state)) return false;
+  const player = state.players[state.active];
+  const ability = hero(player.heroId).ability;
+  if (ability.kind !== 'power' || player.powerUsed || ability.cost > spendable(player)) return false;
+  return spellUseful(state, state.active, ability.effect);
+}
+
+export function powerTargets(state: GameState): Target[] {
+  const ability = hero(state.players[state.active].heroId).ability;
+  return ability.kind === 'power' ? (effectTargets(state, state.active, ability.effect) ?? []) : [];
 }
 
 /** Whether this unit of the active player can be sent to attack now. There is one attack a turn. */
@@ -622,6 +639,14 @@ export function applyAction(state: GameState, action: Action): GameState {
     state.mulliganed[p] = true;
     if (state.mulliganed[0] && state.mulliganed[1]) {
       state.phase = 'main';
+      for (const side of [0, 1] as const) {
+        const ability = hero(state.players[side].heroId).ability;
+        if (ability.kind !== 'opening') continue;
+        log(state, side, `opened with ${ability.name}`);
+        resolveEffect(state, side, ability.effect, undefined);
+      }
+      settle(state);
+      if (state.winner !== null) return state;
       startTurn(state);
     }
     return state;
@@ -665,7 +690,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       if (def.type !== 'trap') player.discount = 0;
       player.played[def.type] += 1;
       const comboPayoff = (): void => {
-        const passive = hero(player.heroId).passive;
+        const passive = hero(player.heroId).ability;
         if (combo && passive.kind === 'combo' && passive.effect) resolveEffect(state, p, passive.effect, undefined);
       };
 
@@ -674,7 +699,7 @@ export function applyAction(state: GameState, action: Action): GameState {
         comboPayoff();
         const unit = newUnit(state, def);
         player.board.push(unit);
-        const passive = hero(player.heroId).passive;
+        const passive = hero(player.heroId).ability;
         if (passive.kind === 'bigUnitBuff' && def.cost >= passive.minCost) changeUnit(unit, passive.attack, passive.health);
         if (def.effect) resolveEffect(state, p, def.effect, target, unit);
         if (def.extra) resolveEffect(state, p, def.extra, undefined, unit);
@@ -729,6 +754,18 @@ export function applyAction(state: GameState, action: Action): GameState {
       break;
     }
 
+    case 'power': {
+      if (!canUsePower(state)) throw new Error('The power cannot be used');
+      const ability = hero(player.heroId).ability;
+      if (ability.kind !== 'power') break;
+      const target = checkTarget(effectTargets(state, p, ability.effect), action.target, ability.name);
+      pay(player, ability.cost);
+      player.powerUsed = true;
+      log(state, p, `used ${ability.name}${targetName(state, target)}`);
+      resolveEffect(state, p, ability.effect, target);
+      break;
+    }
+
     case 'attack': {
       const units = action.attackers.map((uid) => player.board.find((u) => u.uid === uid));
       if (units.length === 0 || !unique(action.attackers) || units.some((u) => !u || !canAttack(state, u))) {
@@ -743,7 +780,7 @@ export function applyAction(state: GameState, action: Action): GameState {
         const trigger = card(unit.cardId).onAttack;
         if (trigger) resolveEffect(state, p, trigger, undefined, unit);
       }
-      const passive = hero(player.heroId).passive;
+      const passive = hero(player.heroId).ability;
       if (passive.kind === 'wideAttack' && attackers.length >= passive.units) {
         for (const unit of attackers) unit.tempAttack += passive.attack;
       }
@@ -768,7 +805,7 @@ export function applyAction(state: GameState, action: Action): GameState {
     }
 
     case 'end': {
-      const passive = hero(player.heroId).passive;
+      const passive = hero(player.heroId).ability;
       if (passive.kind === 'attackBurn' && state.attacked) foeSide.health -= passive.amount;
       for (const unit of player.board) {
         unit.tempAttack = 0;
@@ -813,6 +850,12 @@ export function legalActions(state: GameState): Action[] {
     const targets = activateTargets(state, artifact.uid);
     if (targets.length === 0) actions.push({ type: 'activate', artifact: artifact.uid });
     else for (const target of targets) actions.push({ type: 'activate', artifact: artifact.uid, target });
+  }
+
+  if (canUsePower(state)) {
+    const targets = powerTargets(state);
+    if (targets.length === 0) actions.push({ type: 'power' });
+    else for (const target of targets) actions.push({ type: 'power', target });
   }
 
   actions.push({ type: 'end' });
