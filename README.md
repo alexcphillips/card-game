@@ -1,1 +1,59 @@
 # card-game
+
+A fast, small card battler for the browser, phone first. Five heroes, one per color (red rush, green growth, blue control, white legion, black rites), 30-card decks, mana that grows by one each turn, and matches of about nine rounds. Text-only cards for now.
+
+## Run
+
+Needs Node 22.
+
+- `npm install`
+- `npm run dev` — the game at http://localhost:5190
+- `npm test` — rules tests
+- `npm run sim -- 500` — AI-against-AI matches for every pairing of decks, with win rates by match length. Run it after changing a card.
+- `npx tsx scripts/trace.ts red-rush green-growth 3` — prints one AI match turn by turn.
+
+## Layout
+
+- `content/` — cards, heroes and decks as JSON. Card rules text is built from this data, never written by hand.
+- `src/game/` — the rules engine and the AI. No DOM in here: it takes actions and returns state, and is deterministic for a seed, so it can run on a server later.
+- `src/ui/` — the browser UI, redrawn from the game state after every action.
+- `scripts/` — the balance check and the match trace.
+
+## Rules
+
+**Start.** Each hero has 20 health. Both players may replace any cards of their opening hand once. The first player starts with 4 cards; the second with 5 and one spare mana that lasts until spent.
+
+**Turn.** Mana goes up by one, to 10, and refills; draw a card; play cards before or after combat. At most 5 units and 3 artifacts on a side, and 8 cards in hand. Drawing from an empty deck hurts more each time.
+
+**Combat.** One attack a turn. The attacker picks any of their ready units; the defender then assigns blockers, one blocker to one attacker. A blocked attacker and its blocker deal damage to each other; an unblocked attacker hits the hero. Damage stays on units. A unit can't attack the turn it is played.
+
+**Keywords.**
+- Haste: can attack the turn it is played.
+- Flying: blocked only by Flying or Reach. Reach: can block Flying.
+- Trample: damage beyond what kills the blocker hits the hero.
+- Armor: the first damage it would take is prevented.
+- Ward: can't be targeted by the opponent until its owner's next turn.
+- Sneak: can't be blocked the first time it attacks.
+- Drain: damage it deals heals its hero, past the starting health.
+- Relentless: the first time it dies it returns with Can't Block.
+- Debut: happens when the unit is played. Finale: happens when it is destroyed.
+- Stun: can't attack or block until the end of its owner's next turn.
+- Mill: discards cards from the top of the opponent's deck.
+
+**Card types.**
+- Unit, and spell (one effect, then gone).
+- Tokens: units that other cards summon. They are never in a deck and don't go to the graveyard.
+- Artifact: stays in play with charges; one use on each of your turns, free, until the charges run out.
+- Trap: set from hand on your turn. It is hidden: to the opponent it still looks like a card in your hand and its mana looks unspent. Its mana is held back on each of your turns until it springs. You can disarm it to take the card and the mana back. Traps spring when the opponent plays a card, plays a unit, attacks or ends their turn, or when one of your units fights or dies. Negate counters the opponent's next spell, trap or artifact as it is played; units are never countered.
+
+**Heroes.** Each hero has a passive that is always on; there is no hero power to press.
+
+**Other effects.** Attack triggers (each time the unit attacks), fight (two units deal damage to each other outside combat), sacrifice (destroy your own unit for a payoff), raise (return the strongest unit from your graveyard), destroy with a condition (attack at most or at least a number), and drain (damage the enemy hero and heal yours).
+
+## Colors
+
+Each color has a plan, mechanics it owns, mechanics it shares with one other color, and mechanics it never gets. The reasons are in [docs/design.md](docs/design.md); the table itself is `src/game/colors.ts`, and a test fails any card that breaks it, costs more than its color's units may, or is over the stat budget for its cost.
+
+## Where the rules come from
+
+The combat loop, traps, artifacts, keywords and hero passives follow what fan guides say about Magic Spellslingers. One thing is our own reading: traps holding their mana every turn (the guides only say the mana is "reserved"). Not built: draft (pick one of three cards), effects that change a card's cost, random effects, and traps that spring when the opponent targets your unit. Card and hero names and designs are original.

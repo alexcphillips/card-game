@@ -1,0 +1,67 @@
+# Design rules
+
+What each color is for, and the rules a card has to pass before it goes in. The table of which color may use which mechanic lives in `src/game/colors.ts`, and `npm test` holds every card to it. This file gives the reasons. Change the reason here and the table there together.
+
+## Why colors have limits
+
+A color is interesting because of what it can't do. If every color can draw, remove and heal, the five decks play the same and the only difference is numbers. So each mechanic belongs to one color, or two at most, and a color's weakness is the list of things it never gets. Balance problems are fixed inside a color's own mechanics, never by lending it another color's answer.
+
+## The five colors
+
+### Red: speed
+- **Plan:** win by round 8 with cheap units and damage to the hero. It loses the long game on purpose.
+- **Owns:** Haste, damage spells and effects (to units and to the hero), a burst of mana for one turn.
+- **Shares:** Trample (with green), Sneak (with black), attack-only buffs to itself or its team.
+- **Never:** card draw, healing, Armor, Ward, Flying, Reach, stun, bounce, removal that isn't damage, units above its cost cap.
+- **Weakness:** it runs out of cards, and one big blocker stops its small units unless it has the damage to clear it.
+
+### Green: size
+- **Plan:** block and build mana early, then land units larger than anything else and trample through.
+- **Owns:** extra mana, Reach, fights, lasting buffs to one unit, units that grow.
+- **Shares:** Trample (with red), Armor (with white), buffs before a fight (with white).
+- **Never:** Flying, damage spells, counters, stun, bounce, Haste, Sneak, card draw, healing.
+- **Weakness:** its only removal is its own units fighting, so it has no answer to something it can't out-size or reach, and it is slow.
+
+### Blue: control
+- **Plan:** stop the opponent's units from mattering, stay ahead on cards, win late in the air.
+- **Owns:** counters, stun, bounce, mill, card draw, Ward, lowering attack, Can't Attack and Can't Block.
+- **Shares:** Flying (with white).
+- **Never:** damage of any kind, destroying units, healing, Haste, Trample, buffs to its own units.
+- **Weakness:** it never kills anything. Everything it does is temporary or leaves the body in play, so it loses to a board it can't keep neutral.
+
+### White: numbers
+- **Plan:** fill the board with small units, keep them alive, and attack together.
+- **Owns:** summoned tokens, buffs to the whole team, healing the hero, bringing a dead unit back, destroying a large unit.
+- **Shares:** Flying (with blue), Armor (with green), buffs before a fight (with green), attack-only team buffs (with red).
+- **Never:** card draw, damage spells, extra mana, Haste, Trample, Sneak, mill, counters.
+- **Weakness:** its units are small one at a time, and it can't refill its hand.
+
+### Black: death as a resource
+- **Plan:** trade units freely because their deaths pay, and drain the opponent while doing it.
+- **Owns:** sacrifice, Relentless, drain, the graveyard, shrinking a unit's attack and health together, destroying a small unit.
+- **Shares:** Sneak (with red), tokens (with white, only from a Finale), card draw that a death pays for.
+- **Never:** healing except through drain, Armor, Ward, Reach, Flying, extra mana, stun, counters, team buffs.
+- **Weakness:** its units are weak for their cost and its cards need each other, so a hand with payoffs and nothing to sacrifice does nothing.
+
+## Rules for a card
+
+- **Color:** it uses only mechanics its color is allowed. Debut, Attack and Finale are open to every color, but what they do must be legal for the color.
+- **Stats:** a unit's attack plus health stays within the budget for its cost (`statBudget`). A keyword or an effect is paid for out of that budget, so a unit with text is smaller than a plain one.
+- **Cost cap:** each color has a highest unit cost (`MAX_UNIT_COST`). The order (red lowest, green highest) is the order the colors want the match to end in.
+- **Finale and sacrifice effects never take a target**, because nobody is choosing at that moment.
+- **Removal is conditional.** No card destroys any unit with no condition; an answer always leaves some kind of unit it can't answer.
+- **Counters stop cards, never units.** A unit can always be played.
+- **One artifact a deck, and traps in every color**, but only blue's traps counter.
+- **Tokens are not cards:** they are never in a deck and never go to the graveyard.
+
+## Rules for a deck
+
+- 30 cards, at most 2 copies of a card, one color.
+- New cards are a last resort. Tune numbers first, swap a card second, add a mechanic last.
+
+## Rules for the systems
+
+- **Combat is attacker declares, defender blocks.** The defender's choice is the main decision in the game, so effects that take it away (Sneak, Flying, stun, Can't Block) are strong and priced that way.
+- **Hidden information is only traps.** A set trap looks like a card in hand and unspent mana. Nothing else is secret, and the AI is held to the same rule.
+- **Heroes have a passive, not a button.** The passive rewards the color's own plan and does nothing for another color's.
+- **Mana grows by one a turn with no land cards**, so a hand is never dead for lack of mana. Only green adds to it.

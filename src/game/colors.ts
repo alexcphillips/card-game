@@ -1,0 +1,190 @@
+// The color rules: which color may use which mechanic. A test holds every card to this table, so a
+// card that breaks its color fails the run. The reasons are in docs/design.md.
+import type { CardDef, Effect, Faction, TrapRule } from './types';
+
+export type Mechanic =
+  // keywords
+  | 'haste'
+  | 'trample'
+  | 'flying'
+  | 'reach'
+  | 'armor'
+  | 'ward'
+  | 'sneak'
+  | 'drain'
+  | 'relentless'
+  | 'bind'
+  // effects
+  | 'burn'
+  | 'fight'
+  | 'buff'
+  | 'grow'
+  | 'growAttack'
+  | 'teamBuff'
+  | 'teamAttack'
+  | 'fightBuff'
+  | 'weaken'
+  | 'wither'
+  | 'stun'
+  | 'bounce'
+  | 'counter'
+  | 'mill'
+  | 'draw'
+  | 'paidDraw'
+  | 'ramp'
+  | 'burst'
+  | 'heal'
+  | 'tokens'
+  | 'revive'
+  | 'destroyBig'
+  | 'destroySmall'
+  | 'destroyAny'
+  | 'graveyard'
+  | 'sacrifice';
+
+/** The colors allowed each mechanic, the owner first. An empty list means no color has it yet. */
+export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
+  haste: ['red'],
+  trample: ['green', 'red'],
+  flying: ['blue', 'white'],
+  reach: ['green'],
+  armor: ['white', 'green'],
+  ward: ['blue'],
+  sneak: ['black', 'red'],
+  drain: ['black'],
+  relentless: ['black'],
+  bind: ['blue'],
+
+  burn: ['red'],
+  fight: ['green'],
+  buff: ['green'],
+  grow: ['green'],
+  growAttack: ['red', 'green'],
+  teamBuff: ['white'],
+  teamAttack: ['white', 'red'],
+  fightBuff: ['green', 'white'],
+  weaken: ['blue'],
+  wither: ['black'],
+  stun: ['blue'],
+  bounce: ['blue'],
+  counter: ['blue'],
+  mill: ['blue'],
+  draw: ['blue'],
+  paidDraw: ['black'],
+  ramp: ['green'],
+  burst: ['red'],
+  heal: ['white'],
+  tokens: ['white', 'black'],
+  revive: ['white'],
+  destroyBig: ['white'],
+  destroySmall: ['black'],
+  destroyAny: [],
+  graveyard: ['black'],
+  sacrifice: ['black'],
+};
+
+/** The most a unit of each color may cost: how late each color's plan runs. */
+export const MAX_UNIT_COST: Record<Faction, number> = { red: 5, white: 6, blue: 7, black: 7, green: 8 };
+
+/** A unit's attack plus health may not pass this for its cost; keywords and effects come out of it. */
+export const statBudget = (cost: number): number => cost * 2 + 3;
+
+const KEYWORD_MECHANIC: Record<NonNullable<CardDef['keywords']>[number], Mechanic> = {
+  haste: 'haste',
+  trample: 'trample',
+  flying: 'flying',
+  reach: 'reach',
+  armor: 'armor',
+  ward: 'ward',
+  sneak: 'sneak',
+  drain: 'drain',
+  relentless: 'relentless',
+  cantAttack: 'bind',
+  cantBlock: 'bind',
+};
+
+/** `paid` is true when the effect only happens through a death (a Finale or a sacrifice). */
+function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
+  switch (effect.type) {
+    case 'damage':
+    case 'damageHero':
+    case 'damageUnits':
+      return ['burn'];
+    case 'drain':
+      return ['drain'];
+    case 'buff': {
+      const fromKeywords = (effect.keywords ?? []).map((k) => KEYWORD_MECHANIC[k]);
+      if (effect.target === 'friendlyUnit') return ['buff', ...fromKeywords];
+      const stats: Mechanic[] = effect.health < 0 ? ['wither'] : effect.attack < 0 ? ['weaken'] : [];
+      return [...stats, ...fromKeywords];
+    }
+    case 'weakenUnits':
+      return ['weaken'];
+    case 'buffSelf':
+      return [effect.health > 0 ? 'grow' : 'growAttack'];
+    case 'buffAll':
+      return [effect.health > 0 ? 'teamBuff' : 'teamAttack'];
+    case 'rally':
+      return ['teamAttack'];
+    case 'gainMaxMana':
+      return ['ramp'];
+    case 'tempMana':
+      return ['burst'];
+    case 'draw':
+      return [paid ? 'paidDraw' : 'draw'];
+    case 'healHero':
+      return ['heal'];
+    case 'stun':
+      return ['stun'];
+    case 'bounce':
+      return ['bounce'];
+    case 'mill':
+      return ['mill'];
+    case 'destroy':
+      return [effect.minAttack !== undefined ? 'destroyBig' : effect.maxAttack !== undefined ? 'destroySmall' : 'destroyAny'];
+    case 'fight':
+      return ['fight'];
+    case 'summon':
+    case 'addCard':
+      return ['tokens'];
+    case 'raise':
+      return ['graveyard'];
+    case 'sacrifice':
+      return ['sacrifice', ...effectMechanics(effect.then, true)];
+  }
+}
+
+function trapMechanics(rule: TrapRule): Mechanic[] {
+  switch (rule.do) {
+    case 'counter':
+      return ['counter'];
+    case 'damageAttackers':
+      return ['burn'];
+    case 'destroyStrongest':
+      return ['destroyBig'];
+    case 'summon':
+      return ['tokens'];
+    case 'stun':
+      return ['stun'];
+    case 'weaken':
+      return [rule.health < 0 ? 'wither' : 'weaken'];
+    case 'buff':
+      return ['fightBuff', ...(rule.keywords ?? []).map((k) => KEYWORD_MECHANIC[k])];
+    case 'revive':
+      return ['revive'];
+  }
+}
+
+/** Every mechanic a card uses. */
+export function mechanicsOf(def: CardDef): Mechanic[] {
+  const found: Mechanic[] = (def.keywords ?? []).map((k) => KEYWORD_MECHANIC[k]);
+  for (const effect of [def.effect, def.extra, def.onAttack]) if (effect) found.push(...effectMechanics(effect, false));
+  if (def.finale) found.push(...effectMechanics(def.finale, true));
+  if (def.trap) found.push(...trapMechanics(def.trap));
+  return [...new Set(found)];
+}
+
+/** The mechanics a card uses that its color is not allowed. */
+export function colorBreaks(def: CardDef): Mechanic[] {
+  return mechanicsOf(def).filter((m) => !MECHANIC_COLORS[m].includes(def.faction));
+}

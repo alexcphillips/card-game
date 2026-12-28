@@ -1,0 +1,765 @@
+// The rules. createGame builds a match, applyAction advances it, and the helpers say what a card,
+// artifact, attack or block may be aimed at. Deterministic for a given seed.
+import { card, deck, hero } from './content';
+import type { Action, Block, CardDef, Effect, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, Unit } from './types';
+
+export const MAX_MANA = 10;
+export const MAX_BOARD = 5;
+export const MAX_ARTIFACTS = 3;
+/** Cards in hand and set traps together. */
+export const MAX_HAND = 8;
+export const FIRST_PLAYER_HAND = 4;
+export const SECOND_PLAYER_HAND = 5;
+const LOG_KEPT = 60;
+
+export const other = (p: PlayerId): PlayerId => (p === 0 ? 1 : 0);
+export const unitAttack = (u: Unit): number => u.attack + u.tempAttack;
+export const has = (u: Unit, k: Keyword): boolean => u.keywords.includes(k);
+
+/** The player who must act next: the defender while blocking, otherwise the player whose turn it is. */
+export function decider(state: GameState): PlayerId {
+  if (state.phase === 'mulligan') return state.mulliganed[0] ? 1 : 0;
+  return state.phase === 'block' ? other(state.active) : state.active;
+}
+
+/** A deep copy of a match. Without the log it is cheaper, which is what the AI's look-ahead uses. */
+export function cloneState(state: GameState, keepLog = true): GameState {
+  const copy = (p: PlayerState): PlayerState => ({
+    ...p,
+    deck: [...p.deck],
+    hand: [...p.hand],
+    traps: [...p.traps],
+    graveyard: [...p.graveyard],
+    board: p.board.map((u) => ({ ...u, keywords: [...u.keywords] })),
+    artifacts: p.artifacts.map((a) => ({ ...a })),
+  });
+  return {
+    ...state,
+    players: [copy(state.players[0]), copy(state.players[1])],
+    mulliganed: [state.mulliganed[0], state.mulliganed[1]],
+    combat: state.combat ? { attackers: [...state.combat.attackers] } : null,
+    log: keepLog ? state.log.map((entry) => ({ ...entry })) : [],
+  };
+}
+
+/** Mana a player can spend now, counting the spare gem. */
+export const spendable = (player: PlayerState): number => player.mana + (player.gem ? 1 : 0);
+/** Mana held back for a player's set traps. */
+export const reserved = (player: PlayerState): number => player.traps.reduce((n, id) => n + card(id).cost, 0);
+
+function pay(player: PlayerState, cost: number): void {
+  const fromMana = Math.min(player.mana, cost);
+  player.mana -= fromMana;
+  if (cost > fromMana) player.gem = false;
+}
+
+function nextRandom(state: GameState): number {
+  state.rng = (state.rng + 0x6d2b79f5) | 0;
+  let t = state.rng;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+function shuffle(state: GameState, list: string[]): void {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRandom(state) * (i + 1));
+    const a = list[i]!;
+    list[i] = list[j]!;
+    list[j] = a;
+  }
+}
+
+function log(state: GameState, player: PlayerId, text: string, secret = false): void {
+  state.log.push({ player, text, secret });
+  if (state.log.length > LOG_KEPT) state.log.splice(0, state.log.length - LOG_KEPT);
+}
+
+function newPlayer(deckId: string): PlayerState {
+  const deckDef = deck(deckId);
+  const heroDef = hero(deckDef.heroId);
+  const cards: string[] = [];
+  for (const entry of deckDef.cards) {
+    card(entry.id);
+    for (let i = 0; i < entry.count; i++) cards.push(entry.id);
+  }
+  return {
+    heroId: heroDef.id,
+    health: heroDef.health,
+    maxHealth: heroDef.health,
+    mana: 0,
+    maxMana: 0,
+    gem: false,
+    deck: cards,
+    hand: [],
+    traps: [],
+    board: [],
+    artifacts: [],
+    graveyard: [],
+    passiveUsed: false,
+    fatigue: 0,
+  };
+}
+
+/**
+ * A new match between two decks, waiting on both players' opening-hand redraws (player 0 first).
+ * The seed decides the shuffles and who goes first.
+ */
+export function createGame(deckIds: [string, string], seed: number): GameState {
+  const state: GameState = {
+    players: [newPlayer(deckIds[0]), newPlayer(deckIds[1])],
+    active: 0,
+    turn: 1,
+    phase: 'mulligan',
+    mulliganed: [false, false],
+    combat: null,
+    attacked: false,
+    winner: null,
+    rng: seed | 0,
+    nextUid: 1,
+    log: [],
+  };
+  shuffle(state, state.players[0].deck);
+  shuffle(state, state.players[1].deck);
+  state.active = nextRandom(state) < 0.5 ? 0 : 1;
+  const second = other(state.active);
+  for (let i = 0; i < FIRST_PLAYER_HAND; i++) drawCard(state, state.active);
+  for (let i = 0; i < SECOND_PLAYER_HAND; i++) drawCard(state, second);
+  // Going first is an edge; the second player gets an extra card and one spare mana to make up for it.
+  state.players[second].gem = true;
+  return state;
+}
+
+const handFull = (player: PlayerState): boolean => player.hand.length + player.traps.length >= MAX_HAND;
+
+function drawCard(state: GameState, p: PlayerId): void {
+  const player = state.players[p];
+  const id = player.deck.pop();
+  if (id === undefined) {
+    player.fatigue += 1;
+    player.health -= player.fatigue;
+    log(state, p, `had no cards to draw and took ${player.fatigue} damage`);
+    return;
+  }
+  if (handFull(player)) {
+    log(state, p, `had a full hand and discarded ${card(id).name}`);
+    return;
+  }
+  player.hand.push(id);
+}
+
+function startTurn(state: GameState): void {
+  const player = state.players[state.active];
+  player.maxMana = Math.min(MAX_MANA, player.maxMana + 1);
+  player.mana = Math.max(0, player.maxMana - reserved(player));
+  state.attacked = false;
+  state.players[0].passiveUsed = false;
+  state.players[1].passiveUsed = false;
+  for (const unit of player.board) {
+    unit.exhausted = false;
+    unit.keywords = unit.keywords.filter((k) => k !== 'ward');
+  }
+  for (const artifact of player.artifacts) artifact.used = false;
+  drawCard(state, state.active);
+  settle(state);
+}
+
+function findUnit(state: GameState, uid: number): { unit: Unit; owner: PlayerId } | null {
+  for (const p of [0, 1] as const) {
+    const unit = state.players[p].board.find((u) => u.uid === uid);
+    if (unit) return { unit, owner: p };
+  }
+  return null;
+}
+
+function newUnit(state: GameState, def: CardDef): Unit {
+  const keywords = [...(def.keywords ?? [])];
+  return {
+    uid: state.nextUid++,
+    cardId: def.id,
+    attack: def.attack ?? 0,
+    health: def.health ?? 1,
+    maxHealth: def.health ?? 1,
+    tempAttack: 0,
+    keywords,
+    exhausted: !keywords.includes('haste'),
+    stunTurns: 0,
+  };
+}
+
+/** Puts a new unit of this card on a player's board if there is room. */
+function summon(state: GameState, p: PlayerId, cardId: string): Unit | null {
+  const player = state.players[p];
+  if (player.board.length >= MAX_BOARD) return null;
+  const unit = newUnit(state, card(cardId));
+  player.board.push(unit);
+  return unit;
+}
+
+/** Deals damage to a unit and returns how much got through (none if Armor took it). */
+function damageUnit(unit: Unit, amount: number): number {
+  if (amount <= 0) return 0;
+  if (has(unit, 'armor')) {
+    unit.keywords = unit.keywords.filter((k) => k !== 'armor');
+    return 0;
+  }
+  unit.health -= amount;
+  return amount;
+}
+
+function changeUnit(unit: Unit, attack: number, health: number, keywords: Keyword[] = []): void {
+  unit.attack = Math.max(0, unit.attack + attack);
+  unit.health += health;
+  if (health > 0) unit.maxHealth += health;
+  for (const k of keywords) if (!unit.keywords.includes(k)) unit.keywords.push(k);
+}
+
+function stunUnit(state: GameState, unit: Unit, owner: PlayerId): void {
+  // Lasts to the end of the owner's next turn: one turn-end away, or two if it is their turn now.
+  unit.stunTurns = Math.max(unit.stunTurns, owner === state.active ? 2 : 1);
+}
+
+const trapIndex = (player: PlayerState, when: TrapRule['when']): number =>
+  player.traps.findIndex((id) => card(id).trap?.when === when);
+
+/** Springs the first set trap of this player that waits for `when`: it leaves play and its rule is returned. */
+function springTrap(state: GameState, owner: PlayerId, when: TrapRule['when']): TrapRule | null {
+  const player = state.players[owner];
+  const index = trapIndex(player, when);
+  if (index < 0) return null;
+  const def = card(player.traps.splice(index, 1)[0]!);
+  log(state, owner, `sprang ${def.name}`);
+  const passive = hero(player.heroId).passive;
+  if (passive.kind === 'trapDraw') for (let i = 0; i < passive.amount; i++) drawCard(state, owner);
+  return def.trap ?? null;
+}
+
+/** Two units deal their attack to each other. Either side's "before a fight" trap springs first. */
+function fightUnits(state: GameState, a: Unit, ownerA: PlayerId, b: Unit, ownerB: PlayerId): void {
+  for (const [unit, owner] of [
+    [a, ownerA],
+    [b, ownerB],
+  ] as const) {
+    const rule = springTrap(state, owner, 'friendlyFight');
+    if (rule?.do === 'buff') changeUnit(unit, rule.attack, rule.health, rule.keywords);
+  }
+  const toB = unitAttack(a);
+  const toA = unitAttack(b);
+  damageUnit(b, toB);
+  damageUnit(a, toA);
+}
+
+/** Handles deaths (Relentless, Finale, graveyard, death triggers) until nothing more dies, then decides the match if a hero is down. */
+function settle(state: GameState): void {
+  for (let pass = 0; pass < 20; pass++) {
+    let died = false;
+    for (const p of [0, 1] as const) {
+      const player = state.players[p];
+      for (const unit of player.board.filter((u) => u.health <= 0)) {
+        died = true;
+        const def = card(unit.cardId);
+        if (has(unit, 'relentless')) {
+          unit.attack = def.attack ?? 0;
+          unit.health = unit.maxHealth = def.health ?? 1;
+          unit.tempAttack = 0;
+          unit.keywords = [...(def.keywords ?? []).filter((k) => k !== 'relentless'), 'cantBlock'];
+          unit.stunTurns = 0;
+          unit.exhausted = true;
+          log(state, p, `had ${def.name} return from death`);
+          continue;
+        }
+        player.board = player.board.filter((u) => u !== unit);
+        if (!def.token) player.graveyard.push(def.id);
+        log(state, p, `lost ${def.name}`);
+        if (def.finale) resolveEffect(state, p, def.finale, undefined, unit);
+        const passive = hero(player.heroId).passive;
+        if (passive.kind === 'deathDrain' && !player.passiveUsed) {
+          player.passiveUsed = true;
+          resolveEffect(state, p, { type: 'drain', amount: passive.amount }, undefined);
+        }
+        if (springTrap(state, p, 'friendlyDeath')?.do === 'revive') summon(state, p, def.id);
+      }
+    }
+    if (!died) break;
+  }
+  const dead0 = state.players[0].health <= 0;
+  const dead1 = state.players[1].health <= 0;
+  if (dead0 && dead1) state.winner = 'draw';
+  else if (dead0) state.winner = 1;
+  else if (dead1) state.winner = 0;
+  if (state.winner !== null) {
+    state.phase = 'main';
+    state.combat = null;
+  }
+}
+
+/** What an effect may be aimed at for this player, or null when it takes no target. Warded enemies are left out. */
+export function effectTargets(state: GameState, p: PlayerId, effect: Effect | undefined): Target[] | null {
+  if (!effect || !('target' in effect)) return null;
+  const enemy = other(p);
+  const asTargets = (units: Unit[]): Target[] => units.map((u) => ({ kind: 'unit', uid: u.uid }));
+  let theirs = state.players[enemy].board.filter((u) => !has(u, 'ward'));
+  if (effect.type === 'destroy') {
+    theirs = theirs.filter(
+      (u) =>
+        (effect.maxAttack === undefined || unitAttack(u) <= effect.maxAttack) &&
+        (effect.minAttack === undefined || unitAttack(u) >= effect.minAttack) &&
+        (!effect.flying || has(u, 'flying')),
+    );
+  }
+  switch (effect.target) {
+    case 'enemy':
+      return [{ kind: 'hero', player: enemy }, ...asTargets(theirs)];
+    case 'enemyUnit':
+      return asTargets(theirs);
+    case 'friendlyUnit':
+      return asTargets(state.players[p].board);
+  }
+}
+
+export const sameTarget = (a: Target, b: Target): boolean =>
+  a.kind === 'hero' ? b.kind === 'hero' && a.player === b.player : b.kind === 'unit' && a.uid === b.uid;
+
+const inMain = (state: GameState): boolean => state.winner === null && state.phase === 'main';
+
+/** Whether a spell's effect would do anything for this player right now. */
+function spellUseful(state: GameState, p: PlayerId, effect: Effect | undefined): boolean {
+  const player = state.players[p];
+  const targets = effectTargets(state, p, effect);
+  if (targets !== null && targets.length === 0) return false;
+  if (effect?.type === 'fight') return player.board.length > 0;
+  if (effect?.type === 'summon') return player.board.length < MAX_BOARD;
+  if (effect?.type === 'raise') return player.graveyard.length > 0 && player.board.length < MAX_BOARD;
+  return true;
+}
+
+/** Whether the active player can play (or, for a trap, set) this card from hand right now. */
+export function canPlay(state: GameState, handIndex: number): boolean {
+  if (!inMain(state)) return false;
+  const player = state.players[state.active];
+  const id = player.hand[handIndex];
+  if (id === undefined) return false;
+  const def = card(id);
+  if (def.cost > spendable(player)) return false;
+  if (def.type === 'unit') return player.board.length < MAX_BOARD;
+  if (def.type === 'artifact') return player.artifacts.length < MAX_ARTIFACTS;
+  if (def.type === 'trap') return true;
+  return spellUseful(state, state.active, def.effect);
+}
+
+/** Targets to choose from when playing this card; empty when it is played without one. */
+export function playTargets(state: GameState, handIndex: number): Target[] {
+  const id = state.players[state.active].hand[handIndex];
+  if (id === undefined) return [];
+  const def = card(id);
+  if (def.type === 'trap' || def.type === 'artifact') return [];
+  return effectTargets(state, state.active, def.effect) ?? [];
+}
+
+export function canActivate(state: GameState, uid: number): boolean {
+  if (!inMain(state)) return false;
+  const artifact = state.players[state.active].artifacts.find((a) => a.uid === uid);
+  if (!artifact || artifact.used || artifact.charges <= 0) return false;
+  return spellUseful(state, state.active, card(artifact.cardId).effect);
+}
+
+export function activateTargets(state: GameState, uid: number): Target[] {
+  const artifact = state.players[state.active].artifacts.find((a) => a.uid === uid);
+  if (!artifact) return [];
+  return effectTargets(state, state.active, card(artifact.cardId).effect) ?? [];
+}
+
+/** Whether this unit of the active player can be sent to attack now. There is one attack a turn. */
+export function canAttack(state: GameState, unit: Unit): boolean {
+  return (
+    inMain(state) &&
+    !state.attacked &&
+    !unit.exhausted &&
+    unit.stunTurns === 0 &&
+    !has(unit, 'cantAttack') &&
+    unitAttack(unit) > 0
+  );
+}
+
+export function canBlock(blocker: Unit, attacker: Unit): boolean {
+  if (blocker.stunTurns > 0 || has(blocker, 'cantBlock')) return false;
+  if (has(attacker, 'sneak')) return false;
+  if (has(attacker, 'flying') && !has(blocker, 'flying') && !has(blocker, 'reach')) return false;
+  return true;
+}
+
+/** While blocking: the defender's units that may block this attacker. */
+export function blockersFor(state: GameState, attackerUid: number): Unit[] {
+  if (state.phase !== 'block' || !state.combat?.attackers.includes(attackerUid)) return [];
+  const attacker = state.players[state.active].board.find((u) => u.uid === attackerUid);
+  if (!attacker) return [];
+  return state.players[other(state.active)].board.filter((b) => canBlock(b, attacker));
+}
+
+/** The unit with the most attack; the later one wins a tie. */
+const strongest = (units: Unit[]): Unit | undefined =>
+  units.reduce<Unit | undefined>((best, u) => (!best || unitAttack(u) >= unitAttack(best) ? u : best), undefined);
+
+/** `self` is the unit whose Debut, Attack or Finale this is, when there is one. */
+function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Target | undefined, self?: Unit): void {
+  const player = state.players[p];
+  const foe = other(p);
+  const foeSide = state.players[foe];
+  const targetUnit = target?.kind === 'unit' ? findUnit(state, target.uid) : null;
+  switch (effect.type) {
+    case 'damage':
+      if (target?.kind === 'hero') state.players[target.player].health -= effect.amount;
+      else if (targetUnit) damageUnit(targetUnit.unit, effect.amount);
+      return;
+    case 'damageHero':
+      foeSide.health -= effect.amount;
+      return;
+    case 'damageUnits':
+      for (const unit of foeSide.board) damageUnit(unit, effect.amount);
+      return;
+    case 'drain':
+      foeSide.health -= effect.amount;
+      player.health += effect.amount;
+      return;
+    case 'buff':
+      if (targetUnit) changeUnit(targetUnit.unit, effect.attack, effect.health, effect.keywords);
+      return;
+    case 'weakenUnits':
+      for (const unit of foeSide.board) changeUnit(unit, -effect.attack, 0);
+      return;
+    case 'buffSelf':
+      if (self && player.board.includes(self)) changeUnit(self, effect.attack, effect.health);
+      return;
+    case 'buffAll':
+      for (const unit of player.board) if (unit !== self) changeUnit(unit, effect.attack, effect.health);
+      return;
+    case 'rally':
+      for (const unit of player.board) unit.tempAttack += effect.attack;
+      return;
+    case 'gainMaxMana':
+      player.maxMana = Math.min(MAX_MANA, player.maxMana + effect.amount);
+      return;
+    case 'tempMana':
+      player.mana += effect.amount;
+      return;
+    case 'draw':
+      for (let i = 0; i < effect.amount; i++) drawCard(state, p);
+      return;
+    case 'healHero':
+      player.health = Math.max(player.health, Math.min(player.maxHealth, player.health + effect.amount));
+      return;
+    case 'stun':
+      if (targetUnit) stunUnit(state, targetUnit.unit, targetUnit.owner);
+      return;
+    case 'bounce': {
+      if (!targetUnit) return;
+      const owner = state.players[targetUnit.owner];
+      owner.board = owner.board.filter((u) => u !== targetUnit.unit);
+      const def = card(targetUnit.unit.cardId);
+      if (def.token) return;
+      if (!handFull(owner)) owner.hand.push(def.id);
+      else log(state, targetUnit.owner, `had a full hand and lost ${def.name}`);
+      return;
+    }
+    case 'mill': {
+      const gone = foeSide.deck.splice(-effect.amount, effect.amount);
+      if (gone.length > 0) log(state, foe, `had ${gone.length} ${gone.length === 1 ? 'card' : 'cards'} milled`);
+      return;
+    }
+    case 'destroy':
+      if (targetUnit) targetUnit.unit.health = 0;
+      return;
+    case 'fight': {
+      const fighter = self && player.board.includes(self) ? self : strongest(player.board);
+      if (fighter && targetUnit) fightUnits(state, fighter, p, targetUnit.unit, targetUnit.owner);
+      return;
+    }
+    case 'summon':
+      for (let i = 0; i < effect.count; i++) summon(state, p, effect.cardId);
+      return;
+    case 'addCard':
+      for (let i = 0; i < effect.count; i++) if (!handFull(player)) player.hand.push(effect.cardId);
+      return;
+    case 'raise': {
+      if (player.board.length >= MAX_BOARD) return;
+      let best = -1;
+      player.graveyard.forEach((id, i) => {
+        if (best < 0 || card(id).cost >= card(player.graveyard[best]!).cost) best = i;
+      });
+      if (best < 0) return;
+      const id = player.graveyard.splice(best, 1)[0]!;
+      summon(state, p, id);
+      log(state, p, `raised ${card(id).name} from the graveyard`);
+      return;
+    }
+    case 'sacrifice':
+      if (!targetUnit) return;
+      targetUnit.unit.health = 0;
+      // Relentless would bring it straight back; a sacrifice still pays off.
+      settle(state);
+      resolveEffect(state, p, effect.then, undefined, self);
+      return;
+  }
+}
+
+/** Checks a chosen target against what the effect allows; returns the target to resolve with. */
+function checkTarget(allowed: Target[] | null, target: Target | undefined, what: string): Target | undefined {
+  if (allowed === null || allowed.length === 0) return undefined;
+  if (!target || !allowed.some((t) => sameTarget(t, target))) throw new Error(`${what} needs a valid target`);
+  return target;
+}
+
+function targetName(state: GameState, target: Target | undefined): string {
+  if (!target) return '';
+  if (target.kind === 'hero') return ` on ${hero(state.players[target.player].heroId).name}`;
+  const found = findUnit(state, target.uid);
+  return found ? ` on ${card(found.unit.cardId).name}` : '';
+}
+
+function unique(ids: number[]): boolean {
+  return new Set(ids).size === ids.length;
+}
+
+/** Fights the declared attack with these blocks, then returns to the attacker's main phase. */
+function resolveCombat(state: GameState, blocks: Block[]): void {
+  const attackerSide = state.players[state.active];
+  const defender = other(state.active);
+  const defenderSide = state.players[defender];
+  for (const uid of state.combat?.attackers ?? []) {
+    const attacker = attackerSide.board.find((u) => u.uid === uid);
+    if (!attacker) continue;
+    const block = blocks.find((b) => b.attacker === uid);
+    const blocker = block && defenderSide.board.find((u) => u.uid === block.blocker);
+    let dealt: number;
+    if (blocker) {
+      for (const [unit, owner] of [
+        [blocker, defender],
+        [attacker, state.active],
+      ] as const) {
+        const rule = springTrap(state, owner, 'friendlyFight');
+        if (rule?.do === 'buff') changeUnit(unit, rule.attack, rule.health, rule.keywords);
+      }
+      const power = unitAttack(attacker);
+      const healthBefore = blocker.health;
+      dealt = damageUnit(blocker, power);
+      const back = damageUnit(attacker, unitAttack(blocker));
+      if (has(blocker, 'drain')) defenderSide.health += back;
+      if (dealt > 0 && has(attacker, 'trample') && power > healthBefore) defenderSide.health -= power - healthBefore;
+    } else {
+      dealt = unitAttack(attacker);
+      defenderSide.health -= dealt;
+    }
+    if (has(attacker, 'drain')) attackerSide.health += dealt;
+    attacker.keywords = attacker.keywords.filter((k) => k !== 'sneak');
+  }
+  state.phase = 'main';
+  state.combat = null;
+  settle(state);
+}
+
+/** Applies one action for the player who must act (see decider), changing the state in place. Throws if it isn't legal. */
+export function applyAction(state: GameState, action: Action): GameState {
+  if (state.winner !== null) throw new Error('The match is over');
+
+  if (action.type === 'mulligan') {
+    if (state.phase !== 'mulligan') throw new Error('The opening hands are settled');
+    const p = decider(state);
+    const player = state.players[p];
+    const indexes = [...new Set(action.replace)].sort((a, b) => b - a);
+    if (indexes.some((i) => !Number.isInteger(i) || i < 0 || i >= player.hand.length)) throw new Error('No such card in hand');
+    for (const i of indexes) player.deck.push(player.hand.splice(i, 1)[0]!);
+    if (indexes.length > 0) {
+      shuffle(state, player.deck);
+      for (let i = 0; i < indexes.length; i++) drawCard(state, p);
+      log(state, p, `replaced ${indexes.length} ${indexes.length === 1 ? 'card' : 'cards'}`);
+    }
+    state.mulliganed[p] = true;
+    if (state.mulliganed[0] && state.mulliganed[1]) {
+      state.phase = 'main';
+      startTurn(state);
+    }
+    return state;
+  }
+
+  if (action.type === 'block') {
+    if (state.phase !== 'block' || !state.combat) throw new Error('There is no attack to block');
+    const blockers = action.blocks.map((b) => b.blocker);
+    const blocked = action.blocks.map((b) => b.attacker);
+    if (!unique(blockers) || !unique(blocked)) throw new Error('Each unit blocks, and is blocked by, one unit');
+    for (const block of action.blocks) {
+      if (!blockersFor(state, block.attacker).some((u) => u.uid === block.blocker)) throw new Error('That block is not allowed');
+    }
+    if (action.blocks.length > 0) {
+      const names = action.blocks.map((b) => {
+        const blocker = findUnit(state, b.blocker)!.unit;
+        const attacker = findUnit(state, b.attacker)!.unit;
+        return `${card(attacker.cardId).name} with ${card(blocker.cardId).name}`;
+      });
+      log(state, other(state.active), `blocked ${names.join(', ')}`);
+    } else log(state, other(state.active), 'did not block');
+    resolveCombat(state, action.blocks);
+    return state;
+  }
+
+  if (state.phase !== 'main') throw new Error('That cannot be done now');
+  const p = state.active;
+  const player = state.players[p];
+  const foe = other(p);
+  const foeSide = state.players[foe];
+
+  switch (action.type) {
+    case 'play': {
+      if (!canPlay(state, action.handIndex)) throw new Error('That card cannot be played');
+      const def = card(player.hand[action.handIndex]!);
+      const targeted = def.type === 'unit' || def.type === 'spell' ? effectTargets(state, p, def.effect) : null;
+      const target = checkTarget(targeted, action.target, def.name);
+      pay(player, def.cost);
+      player.hand.splice(action.handIndex, 1);
+
+      if (def.type === 'unit') {
+        log(state, p, `played ${def.name}${targetName(state, target)}`);
+        const unit = newUnit(state, def);
+        player.board.push(unit);
+        const passive = hero(player.heroId).passive;
+        if (passive.kind === 'bigUnitBuff' && def.cost >= passive.minCost) changeUnit(unit, passive.attack, passive.health);
+        if (def.effect) resolveEffect(state, p, def.effect, target, unit);
+        if (def.extra) resolveEffect(state, p, def.extra, undefined, unit);
+        if (player.board.includes(unit) && unit.health > 0 && trapIndex(foeSide, 'enemyUnit') >= 0) {
+          const rule = springTrap(state, foe, 'enemyUnit');
+          if (rule?.do === 'stun') stunUnit(state, unit, p);
+          if (rule?.do === 'weaken') changeUnit(unit, rule.attack, rule.health);
+        }
+        break;
+      }
+
+      // A trap being set is secret unless it is countered.
+      if (def.type !== 'trap') log(state, p, `played ${def.name}${targetName(state, target)}`);
+      if (springTrap(state, foe, 'enemyCard')?.do === 'counter') {
+        log(state, foe, `countered ${def.name}`);
+        break;
+      }
+      if (def.type === 'trap') {
+        player.traps.push(def.id);
+        log(state, p, `set ${def.name}`, true);
+      } else if (def.type === 'artifact') {
+        player.artifacts.push({ uid: state.nextUid++, cardId: def.id, charges: def.charges ?? 1, used: false });
+      } else {
+        if (def.effect) resolveEffect(state, p, def.effect, target);
+        if (def.extra) resolveEffect(state, p, def.extra, undefined);
+      }
+      break;
+    }
+
+    case 'disarm': {
+      const id = player.traps[action.trapIndex];
+      if (id === undefined) throw new Error('No such trap');
+      player.traps.splice(action.trapIndex, 1);
+      player.hand.push(id);
+      player.mana = Math.min(player.maxMana, player.mana + card(id).cost);
+      log(state, p, `disarmed ${card(id).name}`, true);
+      break;
+    }
+
+    case 'activate': {
+      if (!canActivate(state, action.artifact)) throw new Error('That artifact cannot be used');
+      const artifact = player.artifacts.find((a) => a.uid === action.artifact)!;
+      const def = card(artifact.cardId);
+      const target = checkTarget(effectTargets(state, p, def.effect), action.target, def.name);
+      log(state, p, `used ${def.name}${targetName(state, target)}`);
+      artifact.charges -= 1;
+      artifact.used = true;
+      if (def.effect) resolveEffect(state, p, def.effect, target);
+      if (def.extra) resolveEffect(state, p, def.extra, undefined);
+      player.artifacts = player.artifacts.filter((a) => a.charges > 0);
+      break;
+    }
+
+    case 'attack': {
+      const units = action.attackers.map((uid) => player.board.find((u) => u.uid === uid));
+      if (units.length === 0 || !unique(action.attackers) || units.some((u) => !u || !canAttack(state, u))) {
+        throw new Error('That attack is not allowed');
+      }
+      const attackers = units as Unit[];
+      state.attacked = true;
+      for (const unit of attackers) unit.exhausted = true;
+      log(state, p, `attacked with ${attackers.map((u) => card(u.cardId).name).join(', ')}`);
+
+      for (const unit of attackers) {
+        const trigger = card(unit.cardId).onAttack;
+        if (trigger) resolveEffect(state, p, trigger, undefined, unit);
+      }
+      const passive = hero(player.heroId).passive;
+      if (passive.kind === 'wideAttack' && attackers.length >= passive.units) {
+        for (const unit of attackers) unit.tempAttack += passive.attack;
+      }
+
+      const rule = springTrap(state, foe, 'enemyAttack');
+      if (rule?.do === 'damageAttackers') for (const unit of attackers) damageUnit(unit, rule.amount);
+      if (rule?.do === 'destroyStrongest') {
+        const victim = strongest(attackers);
+        if (victim) victim.health = 0;
+      }
+      if (rule?.do === 'summon') summon(state, foe, rule.cardId);
+      settle(state);
+      if (state.winner !== null) return state;
+
+      const standing = attackers.filter((u) => player.board.includes(u));
+      if (standing.length === 0) break;
+      state.combat = { attackers: standing.map((u) => u.uid) };
+      // Only ask the defender when something of theirs is able to block.
+      if (standing.some((a) => foeSide.board.some((b) => canBlock(b, a)))) state.phase = 'block';
+      else resolveCombat(state, []);
+      return state;
+    }
+
+    case 'end': {
+      const passive = hero(player.heroId).passive;
+      if (passive.kind === 'attackBurn' && state.attacked) foeSide.health -= passive.amount;
+      for (const unit of player.board) {
+        unit.tempAttack = 0;
+        if (unit.stunTurns > 0) unit.stunTurns -= 1;
+      }
+      const rule = springTrap(state, foe, 'enemyTurnEnd');
+      if (rule?.do === 'summon') summon(state, foe, rule.cardId);
+      settle(state);
+      if (state.winner !== null) return state;
+      state.active = foe;
+      state.turn += 1;
+      startTurn(state);
+      return state;
+    }
+  }
+
+  settle(state);
+  return state;
+}
+
+/**
+ * The active player's main-phase choices other than attacking and disarming: cards, artifacts,
+ * and "end turn" last. Empty outside the main phase.
+ */
+export function legalActions(state: GameState): Action[] {
+  if (!inMain(state)) return [];
+  const actions: Action[] = [];
+  const player = state.players[state.active];
+
+  const seen = new Set<string>();
+  player.hand.forEach((id, handIndex) => {
+    // Two copies of a card in hand are the same choice.
+    if (seen.has(id) || !canPlay(state, handIndex)) return;
+    seen.add(id);
+    const targets = playTargets(state, handIndex);
+    if (targets.length === 0) actions.push({ type: 'play', handIndex });
+    else for (const target of targets) actions.push({ type: 'play', handIndex, target });
+  });
+
+  for (const artifact of player.artifacts) {
+    if (!canActivate(state, artifact.uid)) continue;
+    const targets = activateTargets(state, artifact.uid);
+    if (targets.length === 0) actions.push({ type: 'activate', artifact: artifact.uid });
+    else for (const target of targets) actions.push({ type: 'activate', artifact: artifact.uid, target });
+  }
+
+  actions.push({ type: 'end' });
+  return actions;
+}

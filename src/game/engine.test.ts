@@ -1,0 +1,535 @@
+import { describe, expect, it } from 'vitest';
+import { AI_STYLES, playOut } from './ai';
+import { colorBreaks, MAX_UNIT_COST, MECHANIC_COLORS, statBudget } from './colors';
+import { CARDS, DECKS, HEROES, card, cardText, hero, passiveText } from './content';
+import { applyAction, blockersFor, canAttack, canPlay, createGame, decider, effectTargets, MAX_MANA, spendable } from './engine';
+import type { GameState, PlayerId, Unit } from './types';
+
+const DECK_SIZE = 30;
+const MAX_COPIES = 2;
+
+/** A match past the opening-hand redraws, with nobody replacing a card. */
+function newGame(decks: [string, string] = ['red-rush', 'green-growth'], seed = 1): GameState {
+  const state = createGame(decks, seed);
+  applyAction(state, { type: 'mulligan', replace: [] });
+  applyAction(state, { type: 'mulligan', replace: [] });
+  return state;
+}
+
+const foeOf = (state: GameState): PlayerId => (state.active === 0 ? 1 : 0);
+
+function addUnit(state: GameState, owner: PlayerId, cardId: string, exhausted = false): Unit {
+  const def = card(cardId);
+  const unit: Unit = {
+    uid: state.nextUid++,
+    cardId,
+    attack: def.attack!,
+    health: def.health!,
+    maxHealth: def.health!,
+    tempAttack: 0,
+    keywords: [...(def.keywords ?? [])],
+    exhausted,
+    stunTurns: 0,
+  };
+  state.players[owner].board.push(unit);
+  return unit;
+}
+
+/** Plays a card the active player is handed, with the mana for it, at a unit or a hero if it takes a target. */
+function play(state: GameState, cardId: string, target?: Unit | { hero: PlayerId }): void {
+  const player = state.players[state.active];
+  player.hand = [cardId];
+  player.mana = MAX_MANA;
+  applyAction(state, {
+    type: 'play',
+    handIndex: 0,
+    target: !target ? undefined : 'hero' in target ? { kind: 'hero', player: target.hero } : { kind: 'unit', uid: target.uid },
+  });
+}
+
+/** Attacks with the units, then makes the given blocks if the defender is asked. */
+function fight(state: GameState, attackers: Unit[], blocks: [Unit, Unit][] = []): void {
+  applyAction(state, { type: 'attack', attackers: attackers.map((u) => u.uid) });
+  if (state.phase === 'block') {
+    applyAction(state, { type: 'block', blocks: blocks.map(([blocker, attacker]) => ({ blocker: blocker.uid, attacker: attacker.uid })) });
+  }
+}
+
+describe('content', () => {
+  it("every deck holds 30 cards of its hero's color, two copies at most, and no tokens", () => {
+    for (const d of Object.values(DECKS)) {
+      const faction = hero(d.heroId).faction;
+      expect(d.cards.reduce((n, c) => n + c.count, 0), d.id).toBe(DECK_SIZE);
+      for (const entry of d.cards) {
+        expect(card(entry.id).faction, entry.id).toBe(faction);
+        expect(card(entry.id).token, entry.id).toBeFalsy();
+        expect(entry.count, entry.id).toBeLessThanOrEqual(MAX_COPIES);
+      }
+    }
+  });
+
+  it('every card has what its type needs, and text that reads', () => {
+    for (const def of Object.values(CARDS)) {
+      if (def.type === 'unit') expect(def.attack !== undefined && def.health !== undefined, def.id).toBe(true);
+      else if (def.type === 'trap') expect(def.trap, def.id).toBeDefined();
+      else expect(def.effect, def.id).toBeDefined();
+      if (def.type === 'artifact') expect(def.charges, def.id).toBeGreaterThan(0);
+      for (const untargeted of [def.extra, def.onAttack, def.finale]) {
+        if (untargeted) expect('target' in untargeted, def.id).toBe(false);
+      }
+      expect(cardText(def), def.id).not.toContain('undefined');
+      if (def.type !== 'unit') expect(cardText(def), def.id).not.toBe('');
+    }
+    for (const h of Object.values(HEROES)) expect(passiveText(h.passive)).not.toContain('undefined');
+  });
+
+  it('every card keeps to its color (docs/design.md)', () => {
+    for (const def of Object.values(CARDS)) {
+      expect(colorBreaks(def), `${def.id} uses a mechanic ${def.faction} is not allowed`).toEqual([]);
+      if (def.type !== 'unit') continue;
+      expect(def.cost, `${def.id} costs more than ${def.faction} units may`).toBeLessThanOrEqual(MAX_UNIT_COST[def.faction]);
+      expect(def.attack! + def.health!, `${def.id} is over the stat budget`).toBeLessThanOrEqual(statBudget(def.cost));
+    }
+  });
+
+  it('no mechanic belongs to more than two colors', () => {
+    for (const [mechanic, colors] of Object.entries(MECHANIC_COLORS)) expect(colors.length, mechanic).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('start of the match', () => {
+  it('lets each player replace opening cards, player 0 first, then starts turn 1', () => {
+    const state = createGame(['red-rush', 'green-growth'], 4);
+    expect(state.phase).toBe('mulligan');
+    expect(decider(state)).toBe(0);
+    const before = state.players[0].hand.length;
+    applyAction(state, { type: 'mulligan', replace: [0, 1] });
+    expect(state.players[0].hand.length).toBe(before);
+    expect(state.players[0].deck.length).toBe(DECK_SIZE - before);
+    expect(decider(state)).toBe(1);
+    applyAction(state, { type: 'mulligan', replace: [] });
+    expect(state.phase).toBe('main');
+    expect(decider(state)).toBe(state.active);
+  });
+
+  it('gives the second player one more card and a spare mana that lasts until spent', () => {
+    const state = newGame();
+    const first = state.active;
+    const second = foeOf(state);
+    expect(state.players[first].hand.length).toBe(5); // 4 dealt + the turn's draw
+    expect(state.players[second].hand.length).toBe(5);
+    expect(spendable(state.players[first])).toBe(1);
+    applyAction(state, { type: 'end' });
+    expect(spendable(state.players[second])).toBe(2);
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(spendable(state.players[second])).toBe(3);
+    state.players[second].hand = ['flame-lancer'];
+    applyAction(state, { type: 'play', handIndex: 0 });
+    expect(state.players[second].gem).toBe(false);
+  });
+
+  it('is the same match for the same seed, and mana stops at the cap', () => {
+    expect(newGame(undefined, 7)).toEqual(newGame(undefined, 7));
+    const state = newGame(undefined, 7);
+    for (let i = 0; i < 30; i++) applyAction(state, { type: 'end' });
+    expect(state.players[0].maxMana).toBe(MAX_MANA);
+  });
+
+  it('hurts more each time a player draws from an empty deck', () => {
+    const state = newGame(['green-growth', 'green-growth']);
+    const next = foeOf(state);
+    state.players[next].deck = [];
+    applyAction(state, { type: 'end' });
+    expect(state.players[next].health).toBe(19);
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(state.players[next].health).toBe(17);
+  });
+});
+
+describe('combat', () => {
+  it('lets a unit attack the turn it is played only with haste, and attacks once a turn', () => {
+    const state = newGame();
+    play(state, 'cinder-imp');
+    play(state, 'kiln-hound');
+    const [imp, hound] = state.players[state.active].board;
+    expect(canAttack(state, imp!)).toBe(false);
+    expect(canAttack(state, hound!)).toBe(true);
+    const spare = addUnit(state, state.active, 'cinder-imp');
+    fight(state, [hound!]);
+    expect(state.players[foeOf(state)].health).toBe(18);
+    expect(canAttack(state, spare)).toBe(false);
+  });
+
+  it('asks the defender to block, trades damage both ways, and lets the unblocked through', () => {
+    const state = newGame();
+    const foe = foeOf(state);
+    const a = addUnit(state, state.active, 'flame-lancer');
+    const b = addUnit(state, state.active, 'cinder-imp');
+    const wall = addUnit(state, foe, 'trail-stalker');
+    applyAction(state, { type: 'attack', attackers: [a.uid, b.uid] });
+    expect(state.phase).toBe('block');
+    expect(decider(state)).toBe(foe);
+    expect(() => applyAction(state, { type: 'end' })).toThrow();
+    applyAction(state, { type: 'block', blocks: [{ blocker: wall.uid, attacker: a.uid }] });
+    expect(state.phase).toBe('main');
+    expect(state.players[foe].health).toBe(18);
+    expect(state.players[state.active].board.map((u) => u.cardId)).toEqual(['cinder-imp']);
+    expect(state.players[foe].board).toEqual([]);
+    expect(state.players[foe].graveyard).toEqual(['trail-stalker']);
+  });
+
+  it('refuses two blockers on one attacker and a blocker used twice', () => {
+    const state = newGame();
+    const foe = foeOf(state);
+    const a = addUnit(state, state.active, 'flame-lancer');
+    const b = addUnit(state, state.active, 'cinder-imp');
+    const w1 = addUnit(state, foe, 'web-spinner');
+    const w2 = addUnit(state, foe, 'web-spinner');
+    applyAction(state, { type: 'attack', attackers: [a.uid, b.uid] });
+    const block = (blocker: Unit, attacker: Unit) => ({ blocker: blocker.uid, attacker: attacker.uid });
+    expect(() => applyAction(state, { type: 'block', blocks: [block(w1, a), block(w2, a)] })).toThrow();
+    expect(() => applyAction(state, { type: 'block', blocks: [block(w1, a), block(w1, b)] })).toThrow();
+  });
+
+  it('flying is blocked only by flying or reach', () => {
+    const state = newGame(['blue-control', 'green-growth']);
+    const foe = foeOf(state);
+    const drake = addUnit(state, state.active, 'storm-drake');
+    addUnit(state, foe, 'elder-stag');
+    const spinner = addUnit(state, foe, 'web-spinner');
+    applyAction(state, { type: 'attack', attackers: [drake.uid] });
+    expect(blockersFor(state, drake.uid).map((u) => u.uid)).toEqual([spinner.uid]);
+  });
+
+  it('trample carries past the blocker and armor stops the first damage', () => {
+    const state = newGame();
+    const foe = foeOf(state);
+    const behemoth = addUnit(state, state.active, 'tusked-behemoth');
+    const raider = addUnit(state, state.active, 'flame-lancer');
+    const chump = addUnit(state, foe, 'web-spinner');
+    const warden = addUnit(state, foe, 'bark-warden');
+    fight(state, [behemoth, raider], [
+      [chump, behemoth],
+      [warden, raider],
+    ]);
+    expect(state.players[foe].health).toBe(20 - (7 - 3));
+    expect(warden.health).toBe(card('bark-warden').health);
+    expect(warden.keywords).not.toContain('armor');
+  });
+
+  it("sneak can't be blocked once, and relentless returns once without blocking", () => {
+    const state = newGame(['red-rush', 'black-rites']);
+    const foe = foeOf(state);
+    const stalker = addUnit(state, state.active, 'smoke-stalker');
+    const brute = addUnit(state, foe, 'undying-brute');
+    fight(state, [stalker]);
+    expect(state.players[foe].health).toBe(17);
+    expect(stalker.keywords).not.toContain('sneak');
+
+    play(state, 'scorch', brute);
+    expect(state.players[foe].board).toHaveLength(1);
+    expect(brute.keywords).toEqual(['cantBlock']);
+    expect(state.players[foe].graveyard).toEqual([]);
+    play(state, 'scorch', brute);
+    expect(state.players[foe].board).toEqual([]);
+  });
+
+  it('runs an attack trigger each time the unit attacks', () => {
+    const state = newGame();
+    const raider = addUnit(state, state.active, 'ash-raider');
+    fight(state, [raider]);
+    expect(raider.attack).toBe(3);
+    expect(state.players[foeOf(state)].health).toBe(17);
+  });
+
+  it('runs a finale when the unit is destroyed and ends the match when a hero falls', () => {
+    const state = newGame();
+    const me = state.active;
+    const foe = foeOf(state);
+    state.players[foe].health = 3;
+    const carrier = addUnit(state, me, 'blast-carrier');
+    const wall = addUnit(state, foe, 'trail-stalker');
+    fight(state, [carrier], [[wall, carrier]]);
+    expect(state.winner).toBe(me);
+  });
+});
+
+describe('effects', () => {
+  it('will not play a spell with nothing to do, or a targeted one without its target', () => {
+    const state = newGame(['green-growth', 'red-rush']);
+    const foe = foeOf(state);
+    const player = state.players[state.active];
+    player.mana = MAX_MANA;
+    player.hand = ['maul'];
+    expect(canPlay(state, 0)).toBe(false); // no enemy unit
+    const enemy = addUnit(state, foe, 'cinder-imp');
+    expect(canPlay(state, 0)).toBe(false); // and nothing of ours to fight with
+    addUnit(state, state.active, 'elder-stag');
+    expect(canPlay(state, 0)).toBe(true);
+    expect(() => applyAction(state, { type: 'play', handIndex: 0 })).toThrow();
+    play(state, 'maul', enemy);
+    expect(state.players[foe].board).toEqual([]);
+    expect(state.players[state.active].board[0]!.health).toBe(card('elder-stag').health! - 2);
+  });
+
+  it('a debut buff reaches the units already out, not the unit itself', () => {
+    const state = newGame();
+    const me = state.active;
+    addUnit(state, me, 'cinder-imp');
+    play(state, 'war-drummer');
+    expect(state.players[me].board.map((u) => u.attack)).toEqual([3, 2]);
+  });
+
+  it("stun stops a unit blocking now and attacking on its owner's next turn", () => {
+    const state = newGame(['blue-control', 'green-growth']);
+    const foe = foeOf(state);
+    const unit = addUnit(state, foe, 'trail-stalker');
+    const mine = addUnit(state, state.active, 'mist-dancer');
+    play(state, 'frost-lock', unit);
+    applyAction(state, { type: 'attack', attackers: [mine.uid] });
+    expect(state.phase).toBe('main'); // nothing could block, so the defender was not asked
+    applyAction(state, { type: 'end' });
+    expect(canAttack(state, unit)).toBe(false);
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(canAttack(state, unit)).toBe(true);
+  });
+
+  it('ward hides a unit from the opponent until its owner has had a turn', () => {
+    const state = newGame(['blue-control', 'green-growth']);
+    const me = state.active;
+    play(state, 'scroll-keeper');
+    applyAction(state, { type: 'end' });
+    expect(effectTargets(state, state.active, { type: 'stun', target: 'enemyUnit' })).toEqual([]);
+    applyAction(state, { type: 'end' });
+    expect(state.players[me].board[0]!.keywords).not.toContain('ward');
+  });
+
+  it('weakens, binds, bounces and mills', () => {
+    const state = newGame(['blue-control', 'red-rush']);
+    const foe = foeOf(state);
+    const small = addUnit(state, foe, 'cinder-imp');
+    const big = addUnit(state, foe, 'slag-brute');
+    play(state, 'waterlogged', small);
+    expect(small.attack).toBe(0);
+    play(state, 'tidal-surge');
+    expect(big.attack).toBe(card('slag-brute').attack! - (card('tidal-surge').effect as { attack: number }).attack);
+    play(state, 'stillwater-bind', big);
+    expect(big.keywords).toEqual(expect.arrayContaining(['cantAttack', 'cantBlock']));
+    state.players[foe].hand = [];
+    play(state, 'riptide', big);
+    expect(state.players[foe].hand).toEqual(['slag-brute']);
+    const deckBefore = state.players[foe].deck.length;
+    play(state, 'tide-sprite');
+    expect(state.players[foe].deck.length).toBe(deckBefore - 2);
+  });
+
+  it('destroys only what its condition allows', () => {
+    const state = newGame(['white-legion', 'red-rush']);
+    const foe = foeOf(state);
+    const small = addUnit(state, foe, 'cinder-imp');
+    const big = addUnit(state, foe, 'slag-brute');
+    expect(effectTargets(state, state.active, card('topple-the-mighty').effect)).toEqual([{ kind: 'unit', uid: big.uid }]);
+    expect(effectTargets(state, state.active, card('cull-the-weak').effect)).toEqual([{ kind: 'unit', uid: small.uid }]);
+    play(state, 'topple-the-mighty', big);
+    expect(state.players[foe].board.map((u) => u.cardId)).toEqual(['cinder-imp']);
+  });
+
+  it('summons tokens up to the board limit and keeps them out of the graveyard', () => {
+    const state = newGame(['white-legion', 'red-rush']);
+    const me = state.active;
+    play(state, 'drill-sergeant');
+    play(state, 'call-to-arms');
+    play(state, 'call-to-arms');
+    expect(state.players[me].board.map((u) => u.cardId)).toEqual(['drill-sergeant', 'recruit', 'recruit', 'recruit', 'recruit']);
+    state.players[me].board[1]!.health = 0;
+    applyAction(state, { type: 'end' });
+    expect(state.players[me].graveyard).toEqual([]);
+  });
+
+  it('sacrifices a unit for its payoff, and raises the strongest from the graveyard', () => {
+    const state = newGame(['black-rites', 'red-rush']);
+    const me = state.active;
+    const player = state.players[me];
+    const bearer = addUnit(state, me, 'pall-bearer');
+    addUnit(state, me, 'soul-reaper').health = 0;
+    player.deck = ['grave-rat', 'grave-rat', 'grave-rat', 'grave-rat'];
+    play(state, 'dark-bargain', bearer);
+    expect(player.board).toEqual([]);
+    expect(player.hand.length).toBe(3); // two from the bargain, one from the bearer's finale
+    expect(player.graveyard).toEqual(expect.arrayContaining(['pall-bearer', 'soul-reaper']));
+    play(state, 'unearth');
+    expect(player.board.map((u) => u.cardId)).toEqual(['soul-reaper']);
+    expect(player.graveyard).toEqual(['pall-bearer']);
+  });
+
+  it('uses an artifact once a turn until its charges run out', () => {
+    const state = newGame(['blue-control', 'red-rush']);
+    const me = state.active;
+    play(state, 'seers-orb');
+    const orb = state.players[me].artifacts[0]!;
+    const hand = state.players[me].hand.length;
+    applyAction(state, { type: 'activate', artifact: orb.uid });
+    expect(state.players[me].hand.length).toBe(hand + 1);
+    expect(() => applyAction(state, { type: 'activate', artifact: orb.uid })).toThrow();
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'activate', artifact: orb.uid });
+    expect(state.players[me].artifacts).toEqual([]);
+  });
+});
+
+describe('traps', () => {
+  it("holds a set trap's mana back every turn, in secret, until it is disarmed", () => {
+    const state = newGame(['blue-control', 'red-rush']);
+    const me = state.active;
+    const player = state.players[me];
+    player.maxMana = 5;
+    play(state, 'negate');
+    expect(player.traps).toEqual(['negate']);
+    expect(player.mana).toBe(MAX_MANA - 2);
+    expect(state.log.at(-1)).toMatchObject({ player: me, secret: true });
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(player.maxMana).toBe(6);
+    expect(player.mana).toBe(4);
+    applyAction(state, { type: 'disarm', trapIndex: 0 });
+    expect(player.mana).toBe(6);
+    expect(player.hand).toContain('negate');
+  });
+
+  it('negate counters a spell, an artifact or a trap as it is played, once, and never a unit', () => {
+    const state = newGame(['blue-control', 'red-rush']);
+    const blue = state.active;
+    const foe = foeOf(state);
+    state.players[blue].traps = ['negate', 'negate', 'negate'];
+    applyAction(state, { type: 'end' });
+
+    play(state, 'cinder-imp');
+    expect(state.players[foe].board).toHaveLength(1);
+    expect(state.players[blue].traps).toHaveLength(3);
+
+    play(state, 'ember-brazier');
+    expect(state.players[foe].artifacts).toEqual([]);
+    play(state, 'tripwire-blast');
+    expect(state.players[foe].traps).toEqual([]);
+    play(state, 'spark', { hero: blue });
+    expect(state.players[blue].health).toBe(20);
+    expect(state.players[blue].traps).toEqual([]);
+
+    play(state, 'spark', { hero: blue });
+    expect(state.players[blue].health).toBe(18);
+  });
+
+  it('springs on an attack, on a played unit, before a fight and on a death', () => {
+    const state = newGame(['green-growth', 'red-rush']);
+    const me = state.active;
+    const foe = foeOf(state);
+    state.players[foe].traps = ['tripwire-blast'];
+    const small = addUnit(state, me, 'sprout-tender');
+    const big = addUnit(state, me, 'trail-stalker');
+    fight(state, [small, big]);
+    expect(state.players[me].board.map((u) => u.cardId)).toEqual(['trail-stalker']);
+    expect(big.health).toBe(1);
+    expect(state.players[foe].health).toBe(17);
+
+    state.players[foe].traps = ['undertow'];
+    play(state, 'elder-stag');
+    expect(state.players[me].board.at(-1)!.stunTurns).toBeGreaterThan(0);
+
+    state.players[foe].traps = ['hex-snare'];
+    play(state, 'sprout-tender');
+    expect(state.players[me].board.map((u) => u.cardId)).not.toContain('sprout-tender');
+
+    state.players[me].traps = ['feral-surge', 'second-wind'];
+    const enemy = addUnit(state, foe, 'slag-brute');
+    play(state, 'maul', enemy);
+    expect(state.players[me].traps).toEqual(['second-wind']);
+    expect(state.players[foe].board).not.toContain(enemy); // the stag hit for 4 + 2
+
+    big.health = 0;
+    applyAction(state, { type: 'end' });
+    expect(state.players[me].traps).toEqual([]);
+    expect(state.players[me].board.filter((u) => u.cardId === 'trail-stalker')).toHaveLength(1);
+  });
+
+  it("springs a summon trap on the attack, in time to block, and at the end of the opponent's turn", () => {
+    const state = newGame(['red-rush', 'white-legion']);
+    const foe = foeOf(state);
+    state.players[foe].traps = ['reinforcements'];
+    const imp = addUnit(state, state.active, 'cinder-imp');
+    applyAction(state, { type: 'attack', attackers: [imp.uid] });
+    expect(state.phase).toBe('block');
+    expect(blockersFor(state, imp.uid).map((u) => u.cardId)).toEqual(['recruit']);
+  });
+});
+
+describe('hero passives', () => {
+  it('red burns at the end of a turn it attacked in', () => {
+    const state = newGame(['red-rush', 'green-growth']);
+    const red = state.active === 0 ? state.active : foeOf(state);
+    if (state.active !== red) applyAction(state, { type: 'end' });
+    const foe = foeOf(state);
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(state.players[foe].health).toBe(20);
+    fight(state, [addUnit(state, red, 'fuse-runner')]);
+    applyAction(state, { type: 'end' });
+    expect(state.players[foe].health).toBe(20 - 1 - 1);
+  });
+
+  it('green grows its expensive units, blue draws when a trap springs', () => {
+    const green = newGame(['green-growth', 'green-growth']);
+    play(green, 'ironbark-giant');
+    play(green, 'web-spinner');
+    expect(green.players[green.active].board.map((u) => [u.attack, u.health])).toEqual([
+      [6, 7],
+      [1, 3],
+    ]);
+
+    const blue = newGame(['blue-control', 'blue-control']);
+    const owner = blue.active;
+    blue.players[owner].traps = ['undertow'];
+    applyAction(blue, { type: 'end' });
+    const hand = blue.players[owner].hand.length;
+    play(blue, 'tide-sprite');
+    expect(blue.players[owner].hand.length).toBe(hand + 1);
+  });
+
+  it('white rallies a wide attack, black drains on the first death of a turn', () => {
+    const white = newGame(['white-legion', 'white-legion']);
+    const three = [0, 1, 2].map(() => addUnit(white, white.active, 'recruit'));
+    fight(white, three);
+    expect(white.players[foeOf(white)].health).toBe(20 - 3 * 2);
+
+    const black = newGame(['black-rites', 'black-rites']);
+    const me = black.active;
+    const blackFoe = foeOf(black);
+    const a = addUnit(black, me, 'night-stalker');
+    const b = addUnit(black, me, 'night-stalker');
+    black.players[me].health = 10;
+    a.health = 0;
+    b.health = 0;
+    applyAction(black, { type: 'end' });
+    expect(black.players[me].health).toBe(11);
+    expect(black.players[blackFoe].health).toBe(19);
+  });
+});
+
+describe('ai', () => {
+  it('plays whole matches to a result with every pairing of decks', () => {
+    const ids = Object.keys(DECKS);
+    for (let seed = 1; seed <= 6; seed++) {
+      for (const a of ids) {
+        for (const b of ids) {
+          if (a >= b) continue;
+          const styles = [a, b].map((id) => AI_STYLES[hero(DECKS[id]!.heroId).faction]!) as [(typeof AI_STYLES)[string], (typeof AI_STYLES)[string]];
+          const end = playOut(createGame([a, b], seed), styles);
+          expect(end.winner, `${a} against ${b}, seed ${seed}`).not.toBeNull();
+        }
+      }
+    }
+  });
+});
