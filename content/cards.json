@@ -110,5 +110,11 @@
   { "id": "thicket-stalker", "name": "Thicket Stalker", "faction": "green", "type": "unit", "cost": 4, "attack": 3, "health": 4, "keywords": ["trample"], "signature": "thicket-shaper" },
   { "id": "feed-the-barrow", "name": "Feed the Barrow", "faction": "black", "type": "spell", "cost": 1, "signature": "bone-speaker", "effect": { "type": "discard", "then": { "type": "draw", "amount": 2 } } },
   { "id": "barrow-hound", "name": "Barrow Hound", "faction": "black", "type": "unit", "cost": 2, "attack": 2, "health": 2, "signature": "bone-speaker", "finale": {"type": "drain", "amount": 2} },
-  { "id": "barrow-giant", "name": "Barrow Giant", "faction": "black", "type": "unit", "cost": 6, "attack": 6, "health": 5, "keywords": ["drain"], "signature": "bone-speaker" }
+  { "id": "barrow-giant", "name": "Barrow Giant", "faction": "black", "type": "unit", "cost": 6, "attack": 6, "health": 5, "keywords": ["drain"], "signature": "bone-speaker" },
+  { "id": "cinder-leech", "name": "Cinder Leech", "faction": "red", "secondFaction": "black", "type": "unit", "cost": 2, "attack": 2, "health": 2, "keywords": ["haste"], "signature": "pyre-reaver", "onAttack": { "type": "drain", "amount": 1 } },
+  { "id": "pyre-offering", "name": "Pyre Offering", "faction": "red", "secondFaction": "black", "type": "spell", "cost": 2, "signature": "pyre-reaver", "effect": { "type": "sacrifice", "target": "friendlyUnit", "then": { "type": "damageUnits", "amount": 2 } } },
+  { "id": "ashen-revenant", "name": "Ashen Revenant", "faction": "red", "secondFaction": "black", "type": "unit", "cost": 3, "attack": 3, "health": 1, "keywords": ["haste", "relentless"], "signature": "pyre-reaver" },
+  { "id": "orchard-guard", "name": "Orchard Guard", "faction": "green", "secondFaction": "white", "type": "unit", "cost": 2, "attack": 1, "health": 4, "keywords": ["reach"], "signature": "orchard-warden", "effect": {"type": "healHero", "amount": 2} },
+  { "id": "grove-shepherd", "name": "Grove Shepherd", "faction": "green", "secondFaction": "white", "type": "unit", "cost": 4, "attack": 3, "health": 4, "keywords": ["trample"], "signature": "orchard-warden", "effect": { "type": "summon", "cardId": "recruit", "count": 1 } },
+  { "id": "harvest-blessing", "name": "Harvest Blessing", "faction": "green", "secondFaction": "white", "type": "spell", "cost": 4, "signature": "orchard-warden", "effect": { "type": "buffAll", "attack": 1, "health": 1 }, "extra": { "type": "gainMaxMana", "amount": 1 } }
 ]

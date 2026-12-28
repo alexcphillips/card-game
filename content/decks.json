@@ -260,5 +260,56 @@
       {"id": "feed-the-barrow", "count": 1},
       {"id": "barrow-giant", "count": 1}
     ]
+  },
+  {
+    "id": "red-black-pyre",
+    "name": "Red-Black Pyre",
+    "heroId": "pyre-reaver",
+    "blurb": "Fast units that pay you twice: once attacking, once thrown on the pyre.",
+    "cards": [
+      {"id": "cinder-imp", "count": 2},
+      {"id": "fuse-runner", "count": 2},
+      {"id": "spark", "count": 2},
+      {"id": "kiln-hound", "count": 2},
+      {"id": "scorch", "count": 2},
+      {"id": "flame-lancer", "count": 2},
+      {"id": "blast-carrier", "count": 2},
+      {"id": "grave-rat", "count": 2},
+      {"id": "pall-bearer", "count": 2},
+      {"id": "dark-bargain", "count": 1},
+      {"id": "bone-altar", "count": 1},
+      {"id": "cull-the-weak", "count": 2},
+      {"id": "crypt-keeper", "count": 2},
+      {"id": "blood-rite", "count": 1},
+      {"id": "undying-brute", "count": 2},
+      {"id": "cinder-leech", "count": 1},
+      {"id": "pyre-offering", "count": 1},
+      {"id": "ashen-revenant", "count": 1}
+    ]
+  },
+  {
+    "id": "green-white-orchard",
+    "name": "Green-White Orchard",
+    "heroId": "orchard-warden",
+    "blurb": "A wide board of small soldiers, grown large.",
+    "cards": [
+      {"id": "sprout-tender", "count": 2},
+      {"id": "thornback-boar", "count": 2},
+      {"id": "web-spinner", "count": 2},
+      {"id": "bark-warden", "count": 2},
+            {"id": "trail-stalker", "count": 2},
+      {"id": "ironbark-giant", "count": 2},
+      {"id": "tusked-behemoth", "count": 2},
+      {"id": "ancient-treant", "count": 1},
+      {"id": "drill-sergeant", "count": 2},
+      {"id": "elder-stag", "count": 2},
+      {"id": "banner-knight", "count": 2},
+      {"id": "sky-lancer", "count": 2},
+      {"id": "topple-the-mighty", "count": 2},
+      {"id": "high-marshal", "count": 2},
+      {"id": "orchard-guard", "count": 1},
+      {"id": "grove-shepherd", "count": 1},
+      {"id": "harvest-blessing", "count": 1}
+    ]
   }
 ]

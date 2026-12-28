@@ -74,3 +74,8 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **A hero has one ability, of one kind: a passive, an opening or a power.** The kind is part of how the hero plays: a passive shapes every turn, an opening shapes the first few, and a power gives the player something to do with spare mana. Whatever the kind, its effect has to be one the hero's color is allowed.
 - **A power is not a card.** It can't be countered and doesn't count toward anything that counts cards, so it stays reliable and never feeds another hero's ability.
 
+## Two colors
+- **A two-color hero plays both colors' cards; a two-color card needs both colors in the hero.** The hero is the wider thing and the card the narrower one, so a two-color card is a reason to play that pair and not a card every deck of either color picks up.
+- **A two-color card may use what either color may, and must use something from each.** If one of its colors could make the card alone, it is a one-color card, and a test says so.
+- **A two-color deck gives up its colors' first heroes.** It gets the cards of two colors but neither one-color hero's ability, which is what those colors' cards were tuned around. That is the price of covering one color's weakness with the other.
+

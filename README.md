@@ -1,6 +1,6 @@
 # card-game
 
-A fast, small card battler for the browser, phone first. Ten heroes, two for each color, each with a deck, 30-card decks, mana that grows by one each turn, and matches of about nine rounds. Text-only cards for now.
+A fast, small card battler for the browser, phone first. Twelve heroes (two for each color and two that are two colors), each with a deck, 30-card decks, mana that grows by one each turn, and matches of about nine rounds. Text-only cards for now.
 
 ## Run
 
@@ -47,6 +47,8 @@ Needs Node 22.
 - Trap: set from hand on your turn. It is hidden: to the opponent it still looks like a card in your hand and its mana looks unspent. Its mana is held back on each of your turns until it springs. You can disarm it to take the card and the mana back. Traps spring when the opponent plays a card, plays a unit, attacks or ends their turn, or when one of your units fights or dies. Negate counters the opponent's next spell, trap or artifact as it is played; units are never countered.
 
 **Heroes.** Each hero has one ability, its own starting health, and three signature cards themed on it. A signature card follows the same deck rules as any other card: its color must match the deck's hero, two copies at most.
+
+**Two colors.** A hero or a card can have a second color. A two-color hero's deck may hold cards of either color. A two-color card needs a hero that has both of its colors.
 
 **Hero abilities.** One of three kinds. A passive is always on. An opening happens once, after both opening hands are settled and before the first turn. A power is used by tapping the hero's ability on your turn: it costs mana, may take a target, and can be used once a turn (or once a game). A power is not a card, so it can't be countered and doesn't count as a card played.
 

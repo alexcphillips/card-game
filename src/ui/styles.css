@@ -550,3 +550,10 @@ button {
 .cost.cheaper {
   background: #3fbf7f;
 }
+
+/* A second color paints the lower right corner over the first color's background. */
+.card.also-red, .unit.also-red, .deck.also-red { background-image: linear-gradient(125deg, transparent 62%, var(--red-bg) 62%); border-right-color: var(--red); border-bottom-color: var(--red); }
+.card.also-green, .unit.also-green, .deck.also-green { background-image: linear-gradient(125deg, transparent 62%, var(--green-bg) 62%); border-right-color: var(--green); border-bottom-color: var(--green); }
+.card.also-blue, .unit.also-blue, .deck.also-blue { background-image: linear-gradient(125deg, transparent 62%, var(--blue-bg) 62%); border-right-color: var(--blue); border-bottom-color: var(--blue); }
+.card.also-white, .unit.also-white, .deck.also-white { background-image: linear-gradient(125deg, transparent 62%, var(--white-bg) 62%); border-right-color: var(--white); border-bottom-color: var(--white); }
+.card.also-black, .unit.also-black, .deck.also-black { background-image: linear-gradient(125deg, transparent 62%, var(--black-bg) 62%); border-right-color: var(--black); border-bottom-color: var(--black); }

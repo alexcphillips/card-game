@@ -68,5 +68,21 @@
     "faction": "black",
     "health": 25,
     "ability": {"name": "Last Rites", "kind": "power", "cost": 3, "effect": {"type": "raise"}}
+  },
+  {
+    "id": "pyre-reaver",
+    "name": "Pyre Reaver",
+    "faction": "red",
+    "secondFaction": "black",
+    "health": 24,
+    "ability": {"name": "Blood Price", "kind": "power", "cost": 1, "effect": {"type": "sacrifice", "target": "friendlyUnit", "then": {"type": "damageHero", "amount": 2}}}
+  },
+  {
+    "id": "orchard-warden",
+    "name": "Orchard Warden",
+    "faction": "green",
+    "secondFaction": "white",
+    "health": 20,
+    "ability": {"name": "Call the Flock", "kind": "power", "cost": 3, "effect": {"type": "summon", "cardId": "recruit", "count": 1}}
   }
 ]

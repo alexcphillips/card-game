@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AI_STYLES, playOut } from './ai';
-import { colorBreaks, deckBreaks, MAX_UNIT_COST, MECHANIC_COLORS, abilityBreaks, statBudget } from './colors';
+import { abilityBreaks, colorBreaks, colorsOf, deckBreaks, maxUnitCost, MECHANIC_COLORS, statBudget } from './colors';
 import { CARDS, DECKS, HEROES, card, cardText, hero, abilityText } from './content';
 import { applyAction, blockersFor, canAttack, canPlay, canUsePower, costOf, createGame, legalActions, powerTargets, decider, effectTargets, MAX_MANA, spendable } from './engine';
 import type { GameState, PlayerId, Unit } from './types';
@@ -66,7 +66,7 @@ describe('content', () => {
     for (const h of Object.values(HEROES)) {
       expect(signatures.filter((def) => def.signature === h.id).length, h.id).toBe(3);
     }
-    for (const def of signatures) expect(hero(def.signature!).faction, def.id).toBe(def.faction);
+    for (const def of signatures) expect(colorsOf(hero(def.signature!)), def.id).toEqual(colorsOf(def));
     const breaks = (count: number) => deckBreaks(hero('ember-warlord'), [{ id: 'kindling-hound', count }], card);
     expect(breaks(2).some((b) => b.includes('copies'))).toBe(false);
     expect(breaks(3)).toContain('kindling-hound has 3 copies, over 2');
@@ -96,8 +96,32 @@ describe('content', () => {
     for (const def of Object.values(CARDS)) {
       expect(colorBreaks(def), `${def.id} uses a mechanic ${def.faction} is not allowed`).toEqual([]);
       if (def.type !== 'unit') continue;
-      expect(def.cost, `${def.id} costs more than ${def.faction} units may`).toBeLessThanOrEqual(MAX_UNIT_COST[def.faction]);
+      expect(def.cost, `${def.id} costs more than ${def.faction} units may`).toBeLessThanOrEqual(maxUnitCost(def));
       expect(def.attack! + def.health!, `${def.id} is over the stat budget`).toBeLessThanOrEqual(statBudget(def.cost));
+    }
+  });
+
+  it('a two-color hero takes cards of either color, and a two-color card needs a hero with both', () => {
+    const one = (id: string) => [{ id, count: 1 }];
+    const colorBreak = (heroId: string, id: string) => deckBreaks(hero(heroId), one(id), card).filter((b) => !b.startsWith('has '));
+    expect(colorBreak('pyre-reaver', 'spark')).toEqual([]);
+    expect(colorBreak('pyre-reaver', 'grave-rat')).toEqual([]);
+    expect(colorBreak('pyre-reaver', 'cinder-leech')).toEqual([]);
+    expect(colorBreak('pyre-reaver', 'tide-sprite')).toEqual(['tide-sprite is not red or black']);
+    expect(colorBreak('ember-warlord', 'cinder-leech')).toEqual(['cinder-leech needs a hero that is also black']);
+    expect(colorBreak('grave-warden', 'cinder-leech')).toEqual(['cinder-leech needs a hero that is also red']);
+    expect(colorBreak('orchard-warden', 'cinder-leech')).toEqual(['cinder-leech is not green or white']);
+  });
+
+  it('a two-color card may use what either of its colors may, and uses something from each', () => {
+    const twoColor = Object.values(CARDS).filter((def) => def.secondFaction);
+    expect(twoColor.length).toBeGreaterThan(0);
+    for (const def of twoColor) {
+      expect(def.secondFaction, def.id).not.toBe(def.faction);
+      // If one color alone could make the card, it should be a one-color card.
+      for (const color of colorsOf(def)) {
+        expect(colorBreaks({ ...def, faction: color, secondFaction: undefined }), `${def.id} could be only ${color}`).not.toEqual([]);
+      }
     }
   });
 

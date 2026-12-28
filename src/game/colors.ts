@@ -183,6 +183,17 @@ function trapMechanics(rule: TrapRule): Mechanic[] {
   }
 }
 
+/** The colors of a card or a hero: one, or two. */
+export const colorsOf = (def: { faction: Faction; secondFaction?: Faction }): Faction[] =>
+  def.secondFaction ? [def.faction, def.secondFaction] : [def.faction];
+
+/** Whether any of these colors is allowed the mechanic. A two-color card or hero may use what either color may. */
+const allowed = (mechanic: Mechanic, colors: Faction[]): boolean => colors.some((c) => MECHANIC_COLORS[mechanic].includes(c));
+
+/** The most a unit of these colors may cost: the higher of the two for a two-color card. */
+export const maxUnitCost = (def: { faction: Faction; secondFaction?: Faction }): number =>
+  Math.max(...colorsOf(def).map((c) => MAX_UNIT_COST[c]));
+
 /** Every mechanic a card uses. */
 export function mechanicsOf(def: CardDef): Mechanic[] {
   const found: Mechanic[] = (def.keywords ?? []).map((k) => KEYWORD_MECHANIC[k]);
@@ -201,12 +212,12 @@ export function abilityBreaks(heroDef: HeroDef): Mechanic[] {
       : passive.kind === 'opening' || passive.kind === 'power'
         ? effectMechanics(passive.effect, false)
         : [];
-  return found.filter((m) => !MECHANIC_COLORS[m].includes(heroDef.faction));
+  return found.filter((m) => !allowed(m, colorsOf(heroDef)));
 }
 
 /** The mechanics a card uses that its color is not allowed. */
 export function colorBreaks(def: CardDef): Mechanic[] {
-  return mechanicsOf(def).filter((m) => !MECHANIC_COLORS[m].includes(def.faction));
+  return mechanicsOf(def).filter((m) => !allowed(m, colorsOf(def)));
 }
 
 export const DECK_SIZE = 30;
@@ -219,12 +230,18 @@ export function deckBreaks(
   lookup: (id: string) => CardDef,
 ): string[] {
   const breaks: string[] = [];
+  const heroColors = colorsOf(heroDef);
   const size = cards.reduce((n, c) => n + c.count, 0);
   if (size !== DECK_SIZE) breaks.push(`has ${size} cards, not ${DECK_SIZE}`);
   for (const entry of cards) {
     const def = lookup(entry.id);
     if (def.token) breaks.push(`${def.id} is a token`);
-    if (def.faction !== heroDef.faction) breaks.push(`${def.id} is not ${heroDef.faction}`);
+    const missing = colorsOf(def).filter((c) => !heroColors.includes(c));
+    if (missing.length > 0) {
+      // A two-color card with one color the hero has is a different mistake from a card of the wrong color.
+      const partly = missing.length < colorsOf(def).length;
+      breaks.push(partly ? `${def.id} needs a hero that is also ${missing.join(' and ')}` : `${def.id} is not ${heroColors.join(' or ')}`);
+    }
     if (entry.count > MAX_COPIES) breaks.push(`${def.id} has ${entry.count} copies, over ${MAX_COPIES}`);
   }
   return breaks;

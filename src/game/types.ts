@@ -77,6 +77,8 @@ export interface CardDef {
   id: string;
   name: string;
   faction: Faction;
+  /** A second color. A two-color card needs a hero with both; a two-color hero's deck may hold cards of either. */
+  secondFaction?: Faction;
   type: CardType;
   cost: number;
   attack?: number;
@@ -118,6 +120,8 @@ export interface HeroDef {
   id: string;
   name: string;
   faction: Faction;
+  /** A second color. A two-color card needs a hero with both; a two-color hero's deck may hold cards of either. */
+  secondFaction?: Faction;
   health: number;
   ability: Ability;
 }

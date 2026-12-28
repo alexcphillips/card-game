@@ -2,6 +2,7 @@
 // is always player 0. The whole screen is redrawn from the game state after every action; taps are
 // read from data-act.
 import { AI_STYLES, chooseAction } from '../game/ai';
+import { colorsOf } from '../game/colors';
 import { DECKS, KEYWORD_NAMES, KEYWORD_RULES, STUN_RULE, TYPE_NAMES, card, cardText, effectsText, hero, abilityText } from '../game/content';
 import {
   activateTargets,
@@ -21,7 +22,7 @@ import {
   spendable,
   unitAttack,
 } from '../game/engine';
-import type { Ability, Action, Artifact, CardDef, GameState, PlayerId, Target, Unit } from '../game/types';
+import type { Ability, Action, Artifact, CardDef, Faction, GameState, PlayerId, Target, Unit } from '../game/types';
 
 const ME: PlayerId = 0;
 const AI: PlayerId = 1;
@@ -213,9 +214,9 @@ function renderPicker(): string {
   const decks = Object.values(DECKS)
     .map((d) => {
       const h = hero(d.heroId);
-      return `<button class="deck ${h.faction}" data-act="pick-deck" data-deck="${d.id}">
+      return `<button class="deck ${colorClasses(h)}" data-act="pick-deck" data-deck="${d.id}">
         <span class="deck-name">${esc(d.name)}</span>
-        <span class="deck-hero">${esc(h.name)} · ${esc(h.ability.name)}: ${esc(abilityText(h.ability))}</span>
+        <span class="deck-hero">${esc(h.name)}${h.secondFaction ? ` (${colorNames(h)})` : ''} · ${esc(h.ability.name)}: ${esc(abilityText(h.ability))}</span>
         <span class="deck-blurb">${esc(d.blurb)}</span>
       </button>`;
     })
@@ -230,6 +231,13 @@ function shortText(def: CardDef): string {
   if (text) parts.push(text);
   return parts.join('. ');
 }
+
+type Colored = { faction: Faction; secondFaction?: Faction };
+
+/** CSS classes for a card's or hero's colors: the first paints it, the second paints one corner. */
+const colorClasses = (def: Colored): string => (def.secondFaction ? `${def.faction} also-${def.secondFaction}` : def.faction);
+
+const colorNames = (def: Colored): string => colorsOf(def).join('-');
 
 /** The small label under a hero's ability name: what kind it is, or what a power costs. */
 function abilityTag(ability: Ability): string {
@@ -253,7 +261,7 @@ function renderMulligan(): string {
   const cards = g.players[ME].hand
     .map((id, i) => {
       const def = card(id);
-      return `<button class="card playable ${def.faction} ${mulliganPick.has(i) ? 'swap' : ''}" data-act="mull" data-i="${i}">${cardFace(def)}</button>`;
+      return `<button class="card playable ${colorClasses(def)} ${mulliganPick.has(i) ? 'swap' : ''}" data-act="mull" data-i="${i}">${cardFace(def)}</button>`;
     })
     .join('');
   const n = mulliganPick.size;
@@ -271,7 +279,7 @@ const letter = (i: number): string => String.fromCharCode(65 + i);
 function renderUnit(unit: Unit, owner: PlayerId, targets: Target[]): string {
   const g = game!;
   const def = card(unit.cardId);
-  const classes = ['unit', def.faction];
+  const classes = ['unit', colorClasses(def)];
   let badge = '';
   const attackIndex = g.combat?.attackers.indexOf(unit.uid) ?? -1;
   if (isTarget(targets, { kind: 'unit', uid: unit.uid })) classes.push('target');
@@ -334,7 +342,7 @@ function renderHero(owner: PlayerId, targets: Target[]): string {
   const g = game!;
   const player = g.players[owner];
   const def = hero(player.heroId);
-  const classes = ['hero', def.faction, owner === ME ? 'mine' : 'theirs'];
+  const classes = ['hero', colorClasses(def), owner === ME ? 'mine' : 'theirs'];
   if (isTarget(targets, { kind: 'hero', player: owner })) classes.push('target');
   if (g.active === owner && g.winner === null) classes.push('active');
   // The opponent's set traps are secret: their held mana shows as unspent, and the traps as cards in hand.
@@ -365,14 +373,14 @@ function renderHand(): string {
   const g = game!;
   const cards = g.players[ME].hand.map((id, index) => {
     const def = card(id);
-    const classes = ['card', def.faction];
+    const classes = ['card', colorClasses(def)];
     if (myMain() && canPlay(g, index)) classes.push('playable');
     if (selection?.kind === 'hand' && selection.index === index) classes.push('selected');
     return `<button class="${classes.join(' ')}" data-act="hand" data-i="${index}">${cardFace(def, costOf(g.players[ME], id))}</button>`;
   });
   const traps = g.players[ME].traps.map((id, index) => {
     const def = card(id);
-    const classes = ['card', 'armed', def.faction];
+    const classes = ['card', 'armed', colorClasses(def)];
     if (selection?.kind === 'trap' && selection.index === index) classes.push('selected');
     return `<button class="${classes.join(' ')}" data-act="trap" data-i="${index}">${cardFace(def)}<span class="set-tag">SET</span></button>`;
   });
@@ -397,7 +405,7 @@ function renderDetail(targets: Target[]): string {
   if (sel?.kind === 'hand' && g.players[ME].hand[sel.index] !== undefined) {
     const def = card(g.players[ME].hand[sel.index]!);
     const cost = costOf(g.players[ME], def.id);
-    title = `${def.name} · ${cost} mana${cost < def.cost ? ` (was ${def.cost})` : ''} · ${def.type === 'unit' ? `${def.attack}/${def.health}` : TYPE_NAMES[def.type]}${def.signature ? ' · Signature' : ''}`;
+    title = `${def.name} · ${cost} mana${cost < def.cost ? ` (was ${def.cost})` : ''} · ${def.type === 'unit' ? `${def.attack}/${def.health}` : TYPE_NAMES[def.type]}${def.secondFaction ? ` · ${colorNames(def)}` : ''}${def.signature ? ' · Signature' : ''}`;
     body = cardText(def) || 'No abilities.';
     if (!myMain()) action = '<span class="hint">Not now</span>';
     else if (!canPlay(g, sel.index)) {
