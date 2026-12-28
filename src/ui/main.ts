@@ -23,6 +23,7 @@ import {
 } from '../game/engine';
 import type { Ability, Action, Artifact, CardDef, DeckDef, GameState, PlayerId, Target, Unit } from '../game/types';
 import { builderInput, builderOpen, builderTap, renderBuilder, renderSavedDecks } from './builder';
+import { collectionIsOpen, collectionTap, renderCollection } from './collection';
 import { colorClasses, colorNames, esc, shortText } from './common';
 import { renderShop, renderWallet, rewardMatch, shopIsOpen, shopTap } from './profile';
 
@@ -149,7 +150,7 @@ app.addEventListener('click', (event) => {
   const el = (event.target as HTMLElement).closest<HTMLElement>('[data-act]');
   const data = el?.dataset ?? {};
   if (!game) {
-    if (shopTap(data.act)) return render();
+    if (shopTap(data.act) || collectionTap(data)) return render();
     const built = builderTap(data);
     if (typeof built === 'object') return startMatch(built);
     if (built) return render();
@@ -464,7 +465,7 @@ function renderResult(): string {
 
 function render(): void {
   if (!game) {
-    app.innerHTML = shopIsOpen() ? renderShop() : builderOpen() ? renderBuilder() : renderPicker();
+    app.innerHTML = shopIsOpen() ? renderShop() : collectionIsOpen() ? renderCollection() : builderOpen() ? renderBuilder() : renderPicker();
     return;
   }
   if (game.phase === 'mulligan') {

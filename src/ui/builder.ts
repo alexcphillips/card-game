@@ -1,9 +1,9 @@
 // The deck builder: pick a hero, then add and remove cards until the deck is legal. A deck is built from the
 // cards the player owns. Built decks are kept in the browser's local storage. Like the match screen, it is
 // redrawn from its state and reads taps from data-act.
-import { RARITIES, RARITY_NAMES, ownedCount, ownsDeck } from '../game/collection';
+import { ownedCount, ownsDeck } from '../game/collection';
 import { DECK_SIZE, MAX_COPIES, colorsOf, deckBreaks } from '../game/colors';
-import { HEROES, TYPE_NAMES, abilityText, card, cardText, hero } from '../game/content';
+import { HEROES, abilityText, card, hero } from '../game/content';
 import {
   DECK_NAME_MAX,
   changeCount,
@@ -13,18 +13,16 @@ import {
   parseSavedDecks,
   serializeSavedDecks,
 } from '../game/saved-decks';
-import type { CardDef, DeckDef, Faction } from '../game/types';
-import { colorClasses, colorNames, esc, shortText } from './common';
+import type { CardDef, DeckDef } from '../game/types';
+import { arrange, listTap, newListView, renderCardRow, renderListControls } from './card-list';
+import type { ListView } from './card-list';
+import { colorClasses, colorNames, esc } from './common';
 import { getProfile } from './profile';
 
 const STORAGE_KEY = 'card-game.decks';
 
 /** Which cards the list shows: the ones the player owns, the ones in the deck, or the ones still to find. */
 type Tab = 'owned' | 'deck' | 'unowned';
-type Sort = 'cost' | 'power' | 'rarity';
-/** The direction a sort starts in: cheapest first, but strongest and rarest first. */
-const SORT_STARTS_DESCENDING: Record<Sort, boolean> = { cost: false, power: true, rarity: true };
-const SORT_NAMES: Record<Sort, string> = { cost: 'Cost', power: 'Power', rarity: 'Rarity' };
 const TAB_NAMES: Record<Tab, string> = { owned: 'Owned', deck: 'In deck', unowned: 'Unowned' };
 
 interface EditScreen {
@@ -32,11 +30,7 @@ interface EditScreen {
   draft: DeckDef;
   saved: boolean;
   tab: Tab;
-  /** Colors to show. Empty shows every color. */
-  colors: Set<Faction>;
-  sort: Sort;
-  descending: boolean;
-  open: string | null;
+  view: ListView;
   confirmDelete: boolean;
 }
 type Screen = { kind: 'heroes' } | EditScreen;
@@ -73,17 +67,7 @@ const copyDeck = (deck: DeckDef): DeckDef => ({ ...deck, cards: deck.cards.map((
 
 function editScreen(draft: DeckDef, saved: boolean): EditScreen {
   // Opens on the owned cards with nothing filtered out, cheapest first.
-  return {
-    kind: 'edit',
-    draft,
-    saved,
-    tab: 'owned',
-    colors: new Set(),
-    sort: 'cost',
-    descending: SORT_STARTS_DESCENDING.cost,
-    open: null,
-    confirmDelete: false,
-  };
+  return { kind: 'edit', draft, saved, tab: 'owned', view: newListView(), confirmDelete: false };
 }
 
 function saveDraft(draft: DeckDef): void {
@@ -135,43 +119,24 @@ function renderHeroes(): string {
   </div>`;
 }
 
-function sortKey(def: CardDef, sort: Sort): number {
-  if (sort === 'cost') return def.cost;
-  // A card with no attack of its own sorts below every unit.
-  if (sort === 'power') return def.type === 'unit' ? (def.attack ?? 0) : -1;
-  return RARITIES.indexOf(def.rarity ?? 'common');
-}
-
 function shownCards(state: EditScreen): CardDef[] {
   const inDeck = new Set(state.draft.cards.map((entry) => entry.id));
-  const direction = state.descending ? -1 : 1;
-  return legalCards(hero(state.draft.heroId))
-    .filter((def) => (state.tab === 'deck' ? inDeck.has(def.id) : state.tab === 'owned' ? owned(def.id) > 0 : owned(def.id) === 0))
-    .filter((def) => state.colors.size === 0 || colorsOf(def).some((c) => state.colors.has(c)))
-    .sort((a, b) => direction * (sortKey(a, state.sort) - sortKey(b, state.sort)) || a.cost - b.cost || a.name.localeCompare(b.name));
+  const ofTab = legalCards(hero(state.draft.heroId)).filter((def) =>
+    state.tab === 'deck' ? inDeck.has(def.id) : state.tab === 'owned' ? owned(def.id) > 0 : owned(def.id) === 0,
+  );
+  return arrange(ofTab, state.view);
 }
 
-function renderRow(def: CardDef, count: number, full: boolean, open: boolean): string {
+/** What sits at the right of a row: the buttons to add and remove copies, or a note for a card not owned. */
+function renderStepper(def: CardDef, count: number, full: boolean): string {
   const have = owned(def.id);
-  const stats = def.type === 'unit' ? `${def.attack}/${def.health}` : TYPE_NAMES[def.type];
-  const text = open ? cardText(def) || 'No abilities.' : shortText(def);
+  if (have === 0) return '<span class="pack-note">Not owned<br>Find it in a pack</span>';
   const limit = Math.min(MAX_COPIES, have);
-  const stepper =
-    have === 0
-      ? '<span class="pack-note">Not owned<br>Find it in a pack</span>'
-      : `<span class="stepper">
+  return `<span class="stepper">
       <button data-act="b-less" data-card="${def.id}" ${count === 0 ? 'disabled' : ''} aria-label="Remove one ${esc(def.name)}">−</button>
       <b>${count}<small>/${limit}</small></b>
       <button data-act="b-more" data-card="${def.id}" ${count >= limit || full ? 'disabled' : ''} aria-label="Add one ${esc(def.name)}">+</button>
     </span>`;
-  return `<div class="pool-row ${colorClasses(def)} rarity-${def.rarity} ${count > 0 ? 'in-deck' : ''}">
-    <button class="pool-card" data-act="b-open" data-card="${def.id}">
-      <span class="cost">${def.cost}</span>
-      <span class="pool-name">${esc(def.name)} <small>${stats} · ${RARITY_NAMES[def.rarity ?? 'common']}${def.signature ? ' · Signature' : ''}</small></span>
-      <span class="pool-text ${open ? 'open' : ''}">${esc(text)}</span>
-    </button>
-    ${stepper}
-  </div>`;
 }
 
 /** How many cards of the deck sit at each cost, the last column holding that cost and above. */
@@ -200,26 +165,14 @@ function renderEdit(state: EditScreen): string {
   const playable = isPlayable(draft);
   const counts = new Map(draft.cards.map((entry) => [entry.id, entry.count]));
   const rows = shownCards(state)
-    .map((def) => renderRow(def, counts.get(def.id) ?? 0, full, state.open === def.id))
+    .map((def) => {
+      const count = counts.get(def.id) ?? 0;
+      return renderCardRow(def, state.view, renderStepper(def, count, full), count > 0 ? 'in-deck' : '');
+    })
     .join('');
   const tabs = (Object.keys(TAB_NAMES) as Tab[])
     .map((tab) => `<button class="chip ${state.tab === tab ? 'on' : ''}" data-act="b-tab" data-tab="${tab}">${TAB_NAMES[tab]}</button>`)
     .join('');
-  const sorts = (Object.keys(SORT_NAMES) as Sort[])
-    .map((sort) => {
-      const on = state.sort === sort;
-      const arrow = on ? (state.descending ? ' ↓' : ' ↑') : '';
-      return `<button class="chip ${on ? 'on' : ''}" data-act="b-sort" data-sort="${sort}">${SORT_NAMES[sort]}${arrow}</button>`;
-    })
-    .join('');
-  // A one-color hero's cards are all one color, so there is nothing to choose between.
-  const heroColors = colorsOf(h);
-  const colors =
-    heroColors.length < 2
-      ? ''
-      : `<div class="chips"><small>Color</small>${heroColors
-          .map((c) => `<button class="chip color-${c} ${state.colors.has(c) ? 'on' : ''}" data-act="b-color" data-color="${c}">${c}</button>`)
-          .join('')}</div>`;
   const remove = !state.saved
     ? ''
     : state.confirmDelete
@@ -237,8 +190,7 @@ function renderEdit(state: EditScreen): string {
         ${renderCurve(draft)}
       </div>
       <div class="chips tabs">${tabs}</div>
-      ${colors}
-      <div class="chips"><small>Sort</small>${sorts}</div>
+      ${renderListControls(state.view, colorsOf(h))}
     </div>
     <div class="pool">${rows || `<p class="hint">${EMPTY_TAB[state.tab]}</p>`}</div>
     <div class="builder-foot">
@@ -286,8 +238,11 @@ export function builderTap(data: DOMStringMap): DeckDef | boolean {
       screen = null;
       return true;
   }
-  if (screen?.kind !== 'edit' || !data.act?.startsWith('b-')) return false;
+  if (screen?.kind !== 'edit') return false;
   const state = screen;
+  // A one-color hero's cards are all one color, so its filter offers nothing.
+  if (listTap(state.view, data, colorsOf(hero(state.draft.heroId)))) return true;
+  if (!data.act?.startsWith('b-')) return false;
   if (data.act !== 'b-delete') state.confirmDelete = false;
   switch (data.act) {
     case 'b-more':
@@ -296,25 +251,9 @@ export function builderTap(data: DOMStringMap): DeckDef | boolean {
         changeCount(state.draft, data.card, data.act === 'b-more' ? 1 : -1, owned(data.card));
       }
       return true;
-    case 'b-open':
-      state.open = state.open === data.card ? null : (data.card ?? null);
-      return true;
     case 'b-tab':
       if (data.tab === 'owned' || data.tab === 'deck' || data.tab === 'unowned') state.tab = data.tab;
       return true;
-    case 'b-color': {
-      const color = colorsOf(hero(state.draft.heroId)).find((c) => c === data.color);
-      if (color && !state.colors.delete(color)) state.colors.add(color);
-      return true;
-    }
-    case 'b-sort': {
-      const sort = (Object.keys(SORT_NAMES) as Sort[]).find((s) => s === data.sort);
-      if (!sort) return true;
-      // Tapping the sort already in use turns it around.
-      state.descending = state.sort === sort ? !state.descending : SORT_STARTS_DESCENDING[sort];
-      state.sort = sort;
-      return true;
-    }
     case 'b-save':
       saveDraft(state.draft);
       screen = null;

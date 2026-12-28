@@ -866,3 +866,15 @@ button {
 .result .gold {
   margin: 0 0 12px;
 }
+
+/* Collection */
+.wallet {
+  flex-wrap: wrap;
+}
+.wallet-buttons {
+  display: flex;
+  gap: 8px;
+}
+.pool-row.unowned {
+  opacity: 0.55;
+}

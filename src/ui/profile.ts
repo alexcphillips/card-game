@@ -55,7 +55,10 @@ export function renderWallet(): string {
   const { owned, total } = collectionProgress(profile);
   return `<div class="wallet">
     <span><b class="gold">${profile.gold}</b> gold · ${owned} of ${total} cards</span>
-    <button class="build" data-act="shop-open">Card packs</button>
+    <span class="wallet-buttons">
+      <button class="quiet" data-act="col-open">Collection</button>
+      <button class="build" data-act="shop-open">Card packs</button>
+    </span>
   </div>`;
 }
 

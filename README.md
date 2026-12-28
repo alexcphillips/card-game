@@ -16,14 +16,16 @@ Needs Node 22.
 
 - `content/` — cards, heroes and decks as JSON. Card rules text is built from this data, never written by hand.
 - `src/game/` — the rules engine and the AI. No DOM in here: it takes actions and returns state, and is deterministic for a seed, so it can run on a server later.
-- `src/ui/` — the browser UI, redrawn from the game state after every action: the match (`main.ts`), the deck builder (`builder.ts`), and the profile and card pack shop (`profile.ts`).
+- `src/ui/` — the browser UI, redrawn from the game state after every action: the match (`main.ts`), the deck builder (`builder.ts`), the collection screen (`collection.ts`), and the profile and card pack shop (`profile.ts`). The builder and the collection share one card list with its color filter and sorts (`card-list.ts`).
 - `scripts/` — the balance check and the match trace.
 
 ## Collection, packs and deck building
 
 A player owns cards and gold, kept in the browser's local storage. Every match pays gold, more for a win. Gold buys card packs; it can't be bought with money. A pack's cards are rolled by rarity, and a card the player already has both copies of turns into gold only once every card of that rarity is complete.
 
-The ready-made decks can always be played. The deck builder makes decks from owned cards: pick a hero, then add cards up to the copies owned. It opens on the owned cards, with tabs for the deck and for cards not yet owned, a color filter for two-color heroes, and sorts by cost, power and rarity. The rules for all of this are in `src/game/collection.ts` and `src/game/saved-decks.ts`; the reasons are in [docs/design.md](docs/design.md).
+The ready-made decks can always be played. The deck builder makes decks from owned cards: pick a hero, then add cards up to the copies owned. It opens on the owned cards, with tabs for the deck and for cards not yet owned, a color filter for two-color heroes, and sorts by cost, power and rarity. The collection screen lists every card there is, owned or not, with the same sorts and a filter for all five colors.
+
+The rules for all of this are in `src/game/collection.ts` and `src/game/saved-decks.ts`; the reasons are in [docs/design.md](docs/design.md).
 
 ## Rules
 
