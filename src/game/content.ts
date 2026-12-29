@@ -2,6 +2,7 @@
 import cardsJson from '../../content/cards.json';
 import heroesJson from '../../content/heroes.json';
 import decksJson from '../../content/decks.json';
+import hardDecksJson from '../../content/hard-decks.json';
 import landsJson from '../../content/lands.json';
 import upgradesJson from '../../content/upgrades.json';
 import type { CardDef, CardType, DeckDef, Effect, HeroDef, Keyword, LandDef, Ability, TrapRule, TriggerEvent, UnitKind, UpgradeDef } from './types';
@@ -13,6 +14,8 @@ export const CARDS = byId(cardsJson as unknown as CardDef[]);
 export const HEROES = byId(heroesJson as unknown as HeroDef[]);
 export const DECKS = byId(decksJson as unknown as DeckDef[]);
 
+/** The hard opponent's decks: a stronger version of each ready-made one, made by scripts/tune-decks.ts. */
+export const HARD_DECKS = byId(hardDecksJson as unknown as DeckDef[]);
 export const LANDS = byId(landsJson as unknown as LandDef[]);
 export const UPGRADES = byId(upgradesJson as unknown as UpgradeDef[]);
 /** The land with no effect, open to every hero. */

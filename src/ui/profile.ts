@@ -53,7 +53,7 @@ export function rewardMatch(report: MatchReport, level: Level): MatchPay {
 const LEVEL_NOTES: Record<Level, string> = {
   easy: 'Makes mistakes and often forgets to block.',
   normal: 'Takes the best play it sees, one card at a time.',
-  hard: 'Plans its whole turn and your attack after it.',
+  hard: 'Plans its whole turn and your attack after it, with stronger decks.',
 };
 
 /** The opponent's difficulty, for the first screen. */

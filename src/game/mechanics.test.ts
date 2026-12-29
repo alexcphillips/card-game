@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { makeBackup, readBackup } from './backup';
 import { newProfile, payMatch, refreshGoals } from './collection';
 import { colorBreaks, copyLimit, deckBreaks, keywordAllowed, landBreaks, landFits } from './colors';
-import { CARDS, DECKS, HEROES, LANDS, UPGRADES, card, cardText, hero, landText, upgrade } from './content';
+import { CARDS, DECKS, HARD_DECKS, HEROES, LANDS, UPGRADES, card, cardText, hero, landText, upgrade } from './content';
 import { MAX_BOARD, MAX_MANA, applyAction, canPlay, createGame, legalActions } from './engine';
 import { GOALS, GOALS_A_DAY, goalDef, goalsFor } from './goals';
 import { newDeck } from './saved-decks';
@@ -242,6 +242,17 @@ describe('legendary cards', () => {
       expect(cardText(def)).toContain('one copy');
     }
     expect(deckBreaks(hero('ember-warlord'), [{ id: 'vashka-emberborn', count: 2 }], card)).toContain('vashka-emberborn has 2 copies, over 1');
+  });
+});
+
+describe('hard decks', () => {
+  it("are legal decks, one for each ready-made deck and with its hero", () => {
+    expect(Object.keys(HARD_DECKS).sort()).toEqual(Object.keys(DECKS).map((id) => `hard-${id}`).sort());
+    for (const deck of Object.values(HARD_DECKS)) {
+      expect(deckBreaks(hero(deck.heroId), deck.cards, card), deck.id).toEqual([]);
+      expect(landFits(hero(deck.heroId), LANDS[deck.landId]!), deck.id).toBe(true);
+      expect(deck.heroId).toBe(DECKS[deck.id.replace('hard-', '')]!.heroId);
+    }
   });
 });
 

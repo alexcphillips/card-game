@@ -92,6 +92,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 ## The opponent
 - **A harder opponent thinks better; it never gets extra health, cards or mana, and never sees what a player couldn't.** Everything hidden is shuffled in the copy of the match it thinks with.
 - **Easy makes mistakes on purpose**, in how it judges a play and by not blocking, so a new player wins by playing sensibly.
+- **Hard brings stronger decks, held to the same rules as the player's.** They are the ready-made decks with their weakest cards swapped out, chosen by measured wins. The player's ready-made decks stay as they are, since they are also what a new player learns on.
 
 ## Feedback
 - **Every change on the board is shown where it happens**, and a card the opponent plays is held up long enough to read. A trap being set shows nothing, since it is a secret.

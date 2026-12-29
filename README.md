@@ -27,7 +27,7 @@ The ready-made decks can always be played. The deck builder makes decks from own
 
 **Daily goals.** Three small tasks a day that pay gold (`src/game/goals.ts`).
 
-**Difficulty.** Easy, Normal or Hard, picked on the first screen. A harder opponent pays more gold for a win.
+**Difficulty.** Easy, Normal or Hard, picked on the first screen. A harder opponent pays more gold for a win. Hard also plays stronger decks (`content/hard-decks.json`); after changing cards, `scripts/tune-decks.ts` makes them again.
 
 **Saving.** Everything is kept in the browser: the collection, decks, goals, and the match in progress, which picks up where it was left. The Backup screen turns the collection and decks into a code to keep, or to paste on another device. There is no account or server.
 

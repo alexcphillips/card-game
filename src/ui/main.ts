@@ -5,7 +5,7 @@ import { AI_STYLES, LEVEL_NAMES, chooseAction } from '../game/ai';
 import type { Level } from '../game/ai';
 import type { MatchPay } from '../game/collection';
 import { colorsOf } from '../game/colors';
-import { DECKS, KEYWORD_NAMES, KEYWORD_RULES, KIND_NAMES, STUN_RULE, TYPE_NAMES, abilityText, card, cardText, effectsText, hero, land, landText, upgrade, upgradeText } from '../game/content';
+import { DECKS, HARD_DECKS, KEYWORD_NAMES, KEYWORD_RULES, KIND_NAMES, STUN_RULE, TYPE_NAMES, abilityText, card, cardText, effectsText, hero, land, landText, upgrade, upgradeText } from '../game/content';
 import {
   activateTargets,
   applyAction,
@@ -82,10 +82,11 @@ function clearPicks(): void {
 }
 
 function startMatch(myDeck: string | DeckDef): void {
-  const others = Object.keys(DECKS).filter((id) => id !== myDeck);
+  level = getProfile().level;
+  // The deck picked by the player is left out, in its hard version too, so a match is never a deck against itself.
+  const others = Object.values(level === 'hard' ? HARD_DECKS : DECKS).filter((d) => d.id !== myDeck && d.id !== `hard-${String(myDeck)}`);
   const theirDeck = others[Math.floor(Math.random() * others.length)] ?? myDeck;
   game = createGame([myDeck, theirDeck], (Math.random() * 2 ** 31) | 0);
-  level = getProfile().level;
   enterMatch();
 }
 
@@ -315,7 +316,7 @@ function renderPicker(): string {
     ${renderWallet()}
     ${renderGoals()}
     ${renderLevels()}
-    <p class="hint">You play against one of the ready-made decks, picked at random. Every match pays gold.</p>
+    <p class="hint">The opponent's deck is picked at random. Every match pays gold.</p>
     ${renderSavedDecks()}<h2>Ready-made decks</h2>${decks}</div>`;
 }
 
