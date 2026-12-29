@@ -572,6 +572,12 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
     case 'buff':
       if (targetUnit) changeUnit(targetUnit.unit, effect.attack, effect.health, effect.keywords);
       return;
+    case 'setAttack':
+      if (targetUnit) {
+        targetUnit.unit.attack = effect.attack;
+        targetUnit.unit.tempAttack = 0;
+      }
+      return;
     case 'weakenUnits':
       for (const unit of foeSide.board) changeUnit(unit, -effect.attack, 0);
       return;

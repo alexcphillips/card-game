@@ -26,6 +26,8 @@ export type Effect =
   | { type: 'drain'; amount: number }
   /** A lasting change to one unit: stats (attack never below 0) and keywords. */
   | { type: 'buff'; attack: number; health: number; keywords?: Keyword[]; target: 'friendlyUnit' | 'enemyUnit' }
+  /** Makes one unit's attack exactly this, lasting. A bonus it had this turn is gone; later changes add to the new number. */
+  | { type: 'setAttack'; attack: number; target: 'friendlyUnit' | 'enemyUnit' }
   /** Lowers the attack of every enemy unit, lasting. */
   | { type: 'weakenUnits'; attack: number }
   /** A lasting change to the unit whose Debut or Attack this is. */

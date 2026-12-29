@@ -113,6 +113,8 @@ export function effectText(effect: Effect, onUnit = false): string {
       if (effect.keywords?.length) gives.push(keywordList(effect.keywords));
       return `Give ${effect.target === 'enemyUnit' ? 'an enemy unit' : 'one of your units'} ${gives.join(' and ')}.`;
     }
+    case 'setAttack':
+      return `Set the attack of ${effect.target === 'enemyUnit' ? 'an enemy unit' : 'one of your units'} to ${effect.attack}.`;
     case 'weakenUnits':
       return `Enemy units get -${effect.attack} attack.`;
     case 'buffSelf':

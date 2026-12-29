@@ -138,6 +138,8 @@ function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
       const stats: Mechanic[] = effect.health < 0 ? ['wither'] : effect.attack < 0 ? ['weaken'] : [];
       return [...stats, ...fromKeywords];
     }
+    case 'setAttack':
+      return [effect.target === 'friendlyUnit' ? 'buff' : 'weaken'];
     case 'weakenUnits':
       return ['weaken'];
     case 'buffSelf':

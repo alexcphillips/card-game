@@ -1,5 +1,5 @@
 // Triggers, upgrades, lands, sweeps, artifact removal, copies and control, and the daily goals and saves.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { makeBackup, readBackup } from './backup';
 import { newProfile, payMatch, refreshGoals } from './collection';
 import { colorBreaks, copyLimit, deckBreaks, keywordAllowed, landBreaks, landFits } from './colors';
@@ -8,7 +8,7 @@ import { MAX_BOARD, MAX_MANA, applyAction, canPlay, createGame, legalActions } f
 import { GOALS, GOALS_A_DAY, goalDef, goalsFor } from './goals';
 import { newDeck } from './saved-decks';
 import { parseMatch, serializeMatch } from './saved-match';
-import type { GameState, PlayerId, Target, Unit } from './types';
+import type { Effect, GameState, PlayerId, Target, Unit } from './types';
 
 function newGame(decks: [string, string], seed = 1): GameState {
   const state = createGame(decks, seed);
@@ -40,6 +40,41 @@ function play(state: GameState, cardId: string, target?: Target): void {
 }
 
 const at = (unit: Unit): Target => ({ kind: 'unit', uid: unit.uid });
+
+describe('setAttack', () => {
+  // No card has the effect yet, so an artifact borrows it for the test.
+  const artifact = Object.values(CARDS).find((def) => def.type === 'artifact')!;
+  const original = { effect: artifact.effect, extra: artifact.extra };
+  afterEach(() => void Object.assign(artifact, original));
+
+  function activateOn(state: GameState, effect: Effect, unit: Unit): void {
+    Object.assign(artifact, { effect, extra: undefined });
+    const uid = state.nextUid++;
+    mineOf(state).artifacts = [{ uid, cardId: artifact.id, charges: 1, used: false }];
+    applyAction(state, { type: 'activate', artifact: uid, target: at(unit) });
+  }
+
+  it('makes the attack exactly the number, up or down, and leaves health alone', () => {
+    for (const [attack, tempAttack] of [[1, 0], [8, 0], [3, 2]] as const) {
+      const state = newGame(['red-rush', 'red-rush']);
+      const unit = addUnit(state, state.active, 'field-medic');
+      const { health } = unit;
+      Object.assign(unit, { attack, tempAttack });
+      activateOn(state, { type: 'setAttack', attack: 5, target: 'friendlyUnit' }, unit);
+      expect(unit).toMatchObject({ attack: 5, tempAttack: 0, health });
+    }
+  });
+
+  it('aims only at the side it names', () => {
+    const state = newGame(['red-rush', 'red-rush']);
+    const mine = addUnit(state, state.active, 'field-medic');
+    const theirs = addUnit(state, foeOf(state), 'field-medic');
+    expect(() => activateOn(state, { type: 'setAttack', attack: 5, target: 'friendlyUnit' }, theirs)).toThrow();
+    expect(() => activateOn(state, { type: 'setAttack', attack: 0, target: 'enemyUnit' }, mine)).toThrow();
+    activateOn(state, { type: 'setAttack', attack: 0, target: 'enemyUnit' }, theirs);
+    expect(theirs.attack).toBe(0);
+  });
+});
 
 describe('triggers', () => {
   it('answers a spell once it has resolved, and not one that was countered', () => {
