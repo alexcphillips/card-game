@@ -38,14 +38,9 @@ export function wireTurnedScroll(stage: HTMLElement): void {
     else d.el.scrollTop += amount;
   };
 
-  /** Carries on after the finger lifts, and stops a strip that snaps with one of its items in the middle. */
+  /** Carries on after the finger lifts. */
   const glide = (d: Drag): void => {
-    let distance = d.speed * GLIDE_MS;
-    if (d.el.hasAttribute('data-slides')) {
-      const middle = d.el.scrollLeft + d.el.clientWidth / 2;
-      const gaps = [...d.el.children].map((c) => (c as HTMLElement).offsetLeft + (c as HTMLElement).offsetWidth / 2 - middle);
-      distance = gaps.reduce((best, gap) => (Math.abs(gap - distance) < Math.abs(best - distance) ? gap : best), gaps[0] ?? 0);
-    }
+    const distance = d.speed * GLIDE_MS;
     const from = d.sideways ? d.el.scrollLeft : d.el.scrollTop;
     const began = performance.now();
     const step = (now: number): void => {
@@ -54,8 +49,7 @@ export function wireTurnedScroll(stage: HTMLElement): void {
       const to = from + distance * (done ? 1 : 1 - left);
       if (d.sideways) d.el.scrollLeft = to;
       else d.el.scrollTop = to;
-      if (done) d.el.style.scrollSnapType = '';
-      else frame = requestAnimationFrame(step);
+      if (!done) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
   };
@@ -88,7 +82,6 @@ export function wireTurnedScroll(stage: HTMLElement): void {
           start = null;
           return;
         }
-        el.style.scrollSnapType = 'none';
         drag = { el, sideways, speed: 0, last: sideways ? at.x : at.y, time: e.timeStamp };
       }
       const now = drag.sideways ? at.x : at.y;

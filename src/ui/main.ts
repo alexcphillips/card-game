@@ -10,7 +10,7 @@ import { backupInput, backupIsOpen, backupTap, renderBackup } from './backup';
 import { builderInput, builderOpen, builderTap, renderBuilder, renderDecks } from './builder';
 import { collectionTap, renderCollection } from './collection';
 import { wireDrag } from './drag';
-import { chooseDeck, chosenDeck, renderHome, slideTo, wireSlides } from './home';
+import { chooseDeck, chosenDeck, homeTap, pickerIsOpen, renderHome, renderPicker } from './home';
 import { matchGrab, matchIsOn, matchTap, onRedraw, renderMatch, resumeMatch, startMatch } from './match';
 import { levelTap, packIsOpen, renderOpenPack, renderShop, shopTap } from './profile';
 import { keepUpright } from './stage';
@@ -34,6 +34,7 @@ function screenNow(): string {
   if (matchIsOn()) return renderMatch();
   if (backupIsOpen()) return renderBackup();
   if (builderOpen()) return renderBuilder();
+  if (pickerIsOpen()) return renderPicker();
   return `${TABS.find((t) => t.id === tab)!.render()}${renderTabs()}${packIsOpen() ? renderOpenPack() : ''}`;
 }
 
@@ -42,7 +43,6 @@ function render(): void {
   const places = new Map([...app.querySelectorAll<HTMLElement>('[data-scroll]')].map((el) => [el.dataset.scroll, el.scrollTop]));
   app.innerHTML = screenNow();
   for (const el of app.querySelectorAll<HTMLElement>('[data-scroll]')) el.scrollTop = places.get(el.dataset.scroll) ?? 0;
-  wireSlides(app);
 }
 
 app.addEventListener('click', (event) => {
@@ -57,14 +57,12 @@ app.addEventListener('click', (event) => {
       return render();
     case 'start':
       return play();
-    case 'slide':
-      return slideTo(app, data.deck!);
     case 'choose-deck':
       chooseDeck(data.deck!);
       tab = 'play';
       return render();
   }
-  if (shopTap(data) || levelTap(data) || backupTap(data.act, render)) return render();
+  if (homeTap(data.act) || shopTap(data) || levelTap(data) || backupTap(data.act, render)) return render();
   const built = builderTap(data);
   if (typeof built === 'object') {
     chooseDeck(built.id);

@@ -1,4 +1,4 @@
-// The Play tab: pick a deck by swiping, pick the opponent, and play.
+// The Play tab: the hero you play as, the opponent's difficulty, and Play. Tapping the hero opens the screen to pick another.
 import { abilityText, hero } from '../game/content';
 import type { DeckDef } from '../game/types';
 import { picture, ui } from './art';
@@ -12,6 +12,7 @@ let chosen = readStored(CHOSEN_KEY);
 
 export function chooseDeck(id: string): void {
   chosen = id;
+  picking = false;
   writeStored(CHOSEN_KEY, id);
 }
 
@@ -21,22 +22,29 @@ export function chosenDeck(): DeckDef {
   return decks.find((d) => d.id === chosen) ?? decks[0]!;
 }
 
+/** Whether the screen for picking a hero is open. */
+let picking = false;
+export const pickerIsOpen = (): boolean => picking;
+
+/** Handles a tap that belongs to the hero on the Play tab. Returns whether there is something to redraw. */
+export function homeTap(act: string | undefined): boolean {
+  if (act !== 'pick-open' && act !== 'pick-close') return false;
+  picking = act === 'pick-open';
+  return true;
+}
+
 export function renderHome(): string {
-  const now = chosenDeck();
-  const slides = playableDecks()
-    .map((d) => {
-      const h = hero(d.heroId);
-      return `<button class="slide ${colorClasses(h)}" data-act="slide" data-deck="${d.id}">
-        <span class="slide-art">${picture('heroes', h.id)}</span>
-        <span class="slide-health">${h.health}</span>
-        <span class="slide-text"><b>${esc(d.name)}</b><small>${esc(h.name)}</small><span><strong>${esc(h.ability.name)}.</strong> ${esc(abilityText(h.ability))}</span></span>
-      </button>`;
-    })
-    .join('');
+  const deck = chosenDeck();
+  const h = hero(deck.heroId);
   return `<section class="screen home">
     <header class="screen-head">${renderGold()}<span class="grow"></span><button class="icon-btn" data-act="bk-open" aria-label="Settings">${ui('settings')}</button></header>
     <div class="scroll" data-scroll="home">
-      <div class="slides" data-slides data-now="${now.id}">${slides}</div>
+      <button class="champion ${colorClasses(h)}" data-act="pick-open" aria-label="${esc(h.name)}, ${esc(deck.name)}. Change hero">
+        <span class="champion-art">${picture('heroes', h.id)}</span>
+        <span class="champion-health">${h.health}</span>
+        <span class="champion-change">${ui('swap')}Change</span>
+        <span class="champion-text"><b>${esc(h.name)}</b><small>${esc(deck.name)}</small><span><strong>${esc(h.ability.name)}.</strong> ${esc(abilityText(h.ability))}</span></span>
+      </button>
       ${renderLevels()}
       <button class="btn primary play-btn" data-act="start">${ui('play')}Play</button>
       ${renderGoals()}
@@ -44,32 +52,23 @@ export function renderHome(): string {
   </section>`;
 }
 
-/** Puts the chosen deck in the middle and follows the player's swipes. Called after each redraw. */
-export function wireSlides(root: HTMLElement): void {
-  const strip = root.querySelector<HTMLElement>('[data-slides]');
-  if (!strip) return;
-  const slides = [...strip.querySelectorAll<HTMLElement>('.slide')];
-  const middleOf = (el: HTMLElement): number => el.offsetLeft + el.offsetWidth / 2;
-  const now = slides.find((el) => el.dataset.deck === strip.dataset.now);
-  if (now) strip.scrollLeft = middleOf(now) - strip.clientWidth / 2;
-  const mark = (el: HTMLElement | undefined): void => slides.forEach((other) => other.classList.toggle('now', other === el));
-  mark(now);
-  strip.addEventListener(
-    'scroll',
-    () => {
-      const at = strip.scrollLeft + strip.clientWidth / 2;
-      const nearest = slides.reduce((best, el) => (Math.abs(middleOf(el) - at) < Math.abs(middleOf(best) - at) ? el : best), slides[0]!);
-      if (nearest.classList.contains('now')) return;
-      mark(nearest);
-      chooseDeck(nearest.dataset.deck!);
-    },
-    { passive: true },
-  );
-}
-
-/** Slides a deck that is peeking in from the side into the middle. */
-export function slideTo(root: HTMLElement, id: string): void {
-  const el = root.querySelector<HTMLElement>(`.slide[data-deck="${id}"]`);
-  const strip = el?.parentElement;
-  if (el && strip) strip.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - strip.clientWidth / 2, behavior: 'smooth' });
+/** Every hero that can be played now, with their deck. One tap picks. */
+export function renderPicker(): string {
+  const now = chosenDeck().id;
+  const decks = playableDecks();
+  const tile = (d: DeckDef): string => {
+    const h = hero(d.heroId);
+    return `<button class="hero-tile ${colorClasses(h)} ${d.id === now ? 'now' : ''}" data-act="choose-deck" data-deck="${d.id}" ${d.id === now ? 'aria-current="true"' : ''}>
+      <span class="champion-art">${picture('heroes', h.id)}</span>
+      <span class="champion-health">${h.health}</span>
+      <span class="champion-text"><b>${esc(h.name)}</b><small>${esc(d.name)}</small><span>${esc(abilityText(h.ability))}</span></span>
+    </button>`;
+  };
+  const group = (title: string, list: DeckDef[]): string => (list.length > 0 ? `<h2 class="group">${title}</h2><div class="heroes">${list.map(tile).join('')}</div>` : '');
+  const mine = decks.filter((d) => d.id.startsWith('custom-'));
+  const ready = decks.filter((d) => !d.id.startsWith('custom-'));
+  return `<section class="screen">
+    <header class="screen-head"><button class="btn small" data-act="pick-close">Back</button><h1>Choose your hero</h1></header>
+    <div class="scroll" data-scroll="picker">${group('Your decks', mine)}${mine.length > 0 ? group('Ready to play', ready) : `<div class="heroes">${ready.map(tile).join('')}</div>`}</div>
+  </section>`;
 }

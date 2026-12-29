@@ -188,6 +188,7 @@
   },
   "ui": {
     "play": "crossed-swords",
+    "swap": "cycle",
     "decks": "card-pick",
     "cards": "spell-book",
     "shop": "swap-bag",

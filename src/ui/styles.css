@@ -149,18 +149,27 @@ a { color: var(--mana); }
 
 /* Play tab */
 .home .scroll { display: flex; flex-direction: column; gap: 12px; }
-.slides { flex: 1 0 min(300px, 38cqh); min-height: 270px; max-height: 390px; margin: 0 -14px; padding: 6px 13% 10px; display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; position: relative; }
-.slides::-webkit-scrollbar { display: none; }
-.slide { position: relative; flex: 0 0 100%; scroll-snap-align: center; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; border-radius: 26px; text-align: left; background: radial-gradient(90% 70% at 50% 32%, var(--c), var(--c-low) 100%); box-shadow: 0 6px 0 #0004; transform: scale(0.92); opacity: 0.6; transition: transform 0.2s, opacity 0.2s; }
-.slide.now { transform: none; opacity: 1; }
-.slide[class*='also-'] { background: radial-gradient(90% 70% at 50% 32%, #fff3, transparent 70%), linear-gradient(115deg, var(--c) 30%, var(--c2) 70%); }
-.slide-art { flex: 1; min-height: 0; margin: 16px 0 12px; display: flex; justify-content: center; color: #fff8e6; filter: drop-shadow(0 6px 0 #0003); }
-.slide-art .pic { width: auto; height: 100%; aspect-ratio: 1; }
-.slide-health { position: absolute; top: 14px; right: 14px; min-width: 44px; height: 44px; padding: 0 8px; display: grid; place-items: center; border-radius: 22px; background: var(--hurt); font: 400 24px/1 var(--title); box-shadow: 0 3px 0 #0004; }
-.slide-text { flex: none; display: flex; flex-direction: column; gap: 3px; min-height: 118px; padding: 10px 16px 14px; background: var(--paper); color: var(--ink); line-height: 1.15; }
-.slide-text b { font: 400 25px/1.05 var(--title); }
-.slide-text small { font-size: 14px; font-weight: 700; color: #7a6a58; }
-.slide-text strong { font-weight: 800; }
+/* The hero you play as; the picker's tiles are the same thing, smaller. */
+.champion, .hero-tile { position: relative; display: flex; flex-direction: column; overflow: hidden; text-align: left; background: radial-gradient(90% 70% at 50% 32%, var(--c), var(--c-low) 100%); }
+.champion[class*='also-'], .hero-tile[class*='also-'] { background: radial-gradient(90% 70% at 50% 32%, #fff3, transparent 70%), linear-gradient(115deg, var(--c) 30%, var(--c2) 70%); }
+.champion { flex: 1 0 min(300px, 38cqh); min-height: 270px; max-height: 390px; margin-bottom: 6px; border-radius: 26px; box-shadow: 0 6px 0 #0004; }
+.champion:active { transform: translateY(3px); box-shadow: 0 3px 0 #0004; }
+.champion-art { flex: 1; min-height: 0; margin: 16px 0 12px; display: flex; justify-content: center; color: #fff8e6; filter: drop-shadow(0 6px 0 #0003); }
+.champion-art .pic { width: auto; height: 100%; aspect-ratio: 1; }
+.champion-health { position: absolute; top: 14px; right: 14px; min-width: 44px; height: 44px; padding: 0 8px; display: grid; place-items: center; border-radius: 22px; background: var(--hurt); color: #fff; font: 400 24px/1 var(--title); box-shadow: 0 3px 0 #0004; }
+.champion-change { position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 11px; border-radius: 20px; background: #161d3fcc; color: #fff; font-weight: 700; }
+.champion-change .pic { font-size: 20px; }
+.champion-text { flex: none; display: flex; flex-direction: column; gap: 3px; min-height: 104px; padding: 10px 16px 14px; background: var(--paper); color: var(--ink); line-height: 1.15; }
+.champion-text b { font: 400 25px/1.05 var(--title); }
+.champion-text small { font-size: 14px; font-weight: 700; color: #7a6a58; }
+.champion-text strong { font-weight: 800; }
+.heroes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; padding-bottom: calc(10px + var(--safe-bottom)); }
+.hero-tile { border-radius: 18px; box-shadow: 0 4px 0 #0004; }
+.hero-tile.now { outline: 4px solid #fff; }
+.hero-tile .champion-art { flex: none; height: 92px; margin: 12px 0 10px; }
+.hero-tile .champion-health { top: 8px; right: 8px; min-width: 34px; height: 34px; padding: 0 6px; font-size: 19px; }
+.hero-tile .champion-text { flex: 1; min-height: 0; padding: 8px 11px 11px; font-size: 14.5px; }
+.hero-tile .champion-text b { font-size: 19px; }
 .play-btn { flex: none; margin-bottom: 8px; min-height: 66px; font-size: 32px; border-radius: 20px; box-shadow: 0 6px 0 var(--edge); }
 .goals { display: flex; flex-direction: column; gap: 10px; }
 .goal { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; row-gap: 4px; align-items: center; }
@@ -448,7 +457,7 @@ a { color: var(--mana); }
   .end.last::before, .end.last::after { display: none; }
   .fx-hit, .fx-enter, .fx-land, .pack-shine, .pack-card.turning .card, .target, .target .portrait { animation: none !important; }
   .fx-float, .fx-banner, .fx-turn { animation-name: fx-plain; }
-  .slide, .unit, .hand .card { transition: none; }
+  .unit, .hand .card { transition: none; }
 }
 /* Short phones */
 @container stage (max-height: 700px) {
