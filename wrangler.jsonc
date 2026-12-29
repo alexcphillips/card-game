@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The game runs entirely in the browser, so this Worker is only its built files: no code, no database.
+  // Cards, gold and decks stay in each browser's own storage.
+  "name": "card-game",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "dist" },
+}

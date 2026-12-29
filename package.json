@@ -7,13 +7,21 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "sim": "tsx scripts/sim.ts"
+    "sim": "tsx scripts/sim.ts",
+    "art": "tsx scripts/build-art.ts",
+    "deploy": "npm test && npm run build && wrangler deploy"
   },
   "devDependencies": {
+    "@iconify-json/game-icons": "^1.2.4",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "dependencies": {
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "@fontsource/germania-one": "^6.0.0"
   }
 }

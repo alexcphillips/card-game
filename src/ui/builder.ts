@@ -3,7 +3,7 @@
 // redrawn from its state and reads taps from data-act.
 import { ownedCount, ownsDeck } from '../game/collection';
 import { DECK_SIZE, colorsOf, copyLimit, deckBreaks } from '../game/colors';
-import { HEROES, abilityText, card, hero, land, landText } from '../game/content';
+import { DECKS, HEROES, abilityText, card, hero, land, landText } from '../game/content';
 import {
   DECK_NAME_MAX,
   changeCount,
@@ -15,9 +15,11 @@ import {
   serializeSavedDecks,
 } from '../game/saved-decks';
 import type { CardDef, DeckDef } from '../game/types';
-import { arrange, listTap, newListView, renderCardRow, renderListControls } from './card-list';
+import { picture } from './art';
+import { arrange, listTap, newListView, renderGridCard, renderListControls } from './card-list';
 import type { ListView } from './card-list';
-import { colorClasses, colorNames, esc } from './common';
+import { renderCardSheet } from './card-view';
+import { colorClasses, esc } from './common';
 import { getProfile } from './profile';
 import { readStored, writeStored } from './storage';
 
@@ -25,7 +27,7 @@ const STORAGE_KEY = 'card-game.decks';
 
 /** Which cards the list shows: the ones the player owns, the ones in the deck, or the ones still to find. */
 type Tab = 'owned' | 'deck' | 'unowned';
-const TAB_NAMES: Record<Tab, string> = { owned: 'Owned', deck: 'In deck', unowned: 'Unowned' };
+const TAB_NAMES: Record<Tab, string> = { owned: 'Owned', deck: 'In deck', unowned: 'Missing' };
 
 interface EditScreen {
   kind: 'edit';
@@ -76,24 +78,36 @@ function saveDraft(draft: DeckDef): void {
   storeDecks();
 }
 
-/** The saved decks as rows for the first screen: tap one to play it, or Edit to change it. */
-export function renderSavedDecks(): string {
-  const rows = decks
+/** The decks a player can take into a match now: their own finished ones, then the ready-made ones. */
+export const playableDecks = (): DeckDef[] => [...decks.filter(isPlayable), ...Object.values(DECKS)];
+
+/** A deck as a wide tile with its hero's picture. */
+function renderTile(d: DeckDef, act: string, status: string, classes = ''): string {
+  const h = hero(d.heroId);
+  return `<button class="tile ${colorClasses(h)} ${classes}" data-act="${act}" data-deck="${d.id}">
+    <span class="tile-art">${picture('heroes', h.id)}</span>
+    <span class="tile-text"><b>${esc(d.name)}</b><small>${esc(status)}</small></span>
+  </button>`;
+}
+
+/** The Decks tab: the player's decks to change, and the ready-made ones to take into a match. */
+export function renderDecks(): string {
+  const mine = decks
     .map((d) => {
-      const h = hero(d.heroId);
       const size = deckSize(d);
-      const ready = isPlayable(d);
-      const status = ready ? `${size} cards` : `${size} of ${DECK_SIZE} cards · not finished`;
-      return `<div class="saved-deck">
-        <button class="deck ${colorClasses(h)} ${ready ? '' : 'unfinished'}" data-act="${ready ? 'play-saved' : 'b-edit'}" data-deck="${d.id}">
-          <span class="deck-name">${esc(d.name)}</span>
-          <span class="deck-hero">${esc(h.name)} · ${status}</span>
-        </button>
-        <button class="deck-edit" data-act="b-edit" data-deck="${d.id}" aria-label="Edit ${esc(d.name)}">Edit</button>
-      </div>`;
+      return renderTile(d, 'b-edit', isPlayable(d) ? `${hero(d.heroId).name} · tap to edit` : `Not finished · ${size} of ${DECK_SIZE} cards`, isPlayable(d) ? '' : 'unfinished');
     })
     .join('');
-  return `<h2>Your decks</h2>${rows}<button class="build" data-act="b-new">Build a deck</button>`;
+  const ready = Object.values(DECKS)
+    .map((d) => renderTile(d, 'choose-deck', d.blurb))
+    .join('');
+  return `<section class="screen">
+    <header class="screen-head"><h1>Decks</h1><button class="btn primary small" data-act="b-new">New deck</button></header>
+    <div class="scroll" data-scroll="decks">
+      <h2 class="group">Your decks</h2>${mine || '<p class="empty-note">Build one from the cards you own.</p>'}
+      <h2 class="group">Ready to play</h2>${ready}
+    </div>
+  </section>`;
 }
 
 function renderHeroes(): string {
@@ -101,18 +115,17 @@ function renderHeroes(): string {
     .map((h) => {
       const pool = legalCards(h);
       const have = pool.filter((def) => owned(def.id) > 0).length;
-      return `<button class="deck ${colorClasses(h)}" data-act="b-hero" data-hero="${h.id}">
-        <span class="deck-name">${esc(h.name)}</span>
-        <span class="deck-hero">${esc(colorNames(h))} · ${h.health} health · you own ${have} of its ${pool.length} cards</span>
-        <span class="deck-blurb">${esc(h.ability.name)}: ${esc(abilityText(h.ability))}</span>
+      return `<button class="tile tall ${colorClasses(h)}" data-act="b-hero" data-hero="${h.id}">
+        <span class="tile-art">${picture('heroes', h.id)}</span>
+        <span class="tile-text"><b>${esc(h.name)}</b><small>${h.health} health · you own ${have} of ${pool.length} cards</small>
+          <span><strong>${esc(h.ability.name)}.</strong> ${esc(abilityText(h.ability))}</span></span>
       </button>`;
     })
     .join('');
-  return `<div class="picker">
-    <div class="builder-top"><button class="back" data-act="b-close">Back</button><h1>Choose a hero</h1></div>
-    <p class="hint">The hero sets which colors of card the deck can hold.</p>
-    ${heroes}
-  </div>`;
+  return `<section class="screen full">
+    <header class="screen-head"><button class="btn small" data-act="b-close">Back</button><h1>Choose a hero</h1></header>
+    <div class="scroll" data-scroll="heroes">${heroes}</div>
+  </section>`;
 }
 
 function shownCards(state: EditScreen): CardDef[] {
@@ -123,10 +136,10 @@ function shownCards(state: EditScreen): CardDef[] {
   return arrange(ofTab, state.view);
 }
 
-/** What sits at the right of a row: the buttons to add and remove copies, or a note for a card not owned. */
+/** What sits under a card: the buttons to add and remove copies, or a note for a card not owned. */
 function renderStepper(def: CardDef, count: number, full: boolean): string {
   const have = owned(def.id);
-  if (have === 0) return '<span class="pack-note">Not owned<br>Find it in a pack</span>';
+  if (have === 0) return '<span class="copies note">Not owned</span>';
   const limit = Math.min(copyLimit(def), have);
   return `<span class="stepper">
       <button data-act="b-less" data-card="${def.id}" ${count === 0 ? 'disabled' : ''} aria-label="Remove one ${esc(def.name)}">−</button>
@@ -160,46 +173,46 @@ function renderEdit(state: EditScreen): string {
   const full = size >= DECK_SIZE;
   const playable = isPlayable(draft);
   const counts = new Map(draft.cards.map((entry) => [entry.id, entry.count]));
-  const rows = shownCards(state)
+  const cells = shownCards(state)
     .map((def) => {
       const count = counts.get(def.id) ?? 0;
-      return renderCardRow(def, state.view, renderStepper(def, count, full), count > 0 ? 'in-deck' : '');
+      return renderGridCard(def, renderStepper(def, count, full), owned(def.id) === 0 ? 'missing' : count > 0 ? 'in-deck' : '');
     })
     .join('');
   const tabs = (Object.keys(TAB_NAMES) as Tab[])
-    .map((tab) => `<button class="chip ${state.tab === tab ? 'on' : ''}" data-act="b-tab" data-tab="${tab}">${TAB_NAMES[tab]}</button>`)
+    .map((tab) => `<button class="${state.tab === tab ? 'on' : ''}" data-act="b-tab" data-tab="${tab}">${TAB_NAMES[tab]}</button>`)
     .join('');
   const lands = legalLands(h)
-    .map((def) => `<button class="chip ${draft.landId === def.id ? 'on' : ''}" data-act="b-land" data-land="${def.id}">${esc(def.name)}</button>`)
+    .map((def) => `<button class="${draft.landId === def.id ? 'on' : ''}" data-act="b-land" data-land="${def.id}">${picture('lands', def.id)}${esc(def.name)}</button>`)
     .join('');
   const remove = !state.saved
     ? ''
     : state.confirmDelete
-      ? '<button class="danger" data-act="b-delete-yes">Delete this deck?</button>'
-      : '<button class="quiet" data-act="b-delete">Delete</button>';
-  return `<div class="builder">
-    <div class="builder-head">
-      <div class="builder-top">
-        <button class="back" data-act="b-close">Back</button>
-        <input class="deck-title" data-input="b-name" value="${esc(draft.name)}" maxlength="${DECK_NAME_MAX}" aria-label="Deck name" />
-      </div>
-      <p class="hint">${esc(h.name)} (${esc(colorNames(h))}) · ${esc(h.ability.name)}: ${esc(abilityText(h.ability))}</p>
-      <div class="builder-status">
-        <b class="${playable ? 'ok' : ''}">${size} / ${DECK_SIZE}</b>
+      ? '<button class="btn danger" data-act="b-delete-yes">Really delete?</button>'
+      : '<button class="btn" data-act="b-delete">Delete</button>';
+  return `<section class="screen full ${colorClasses(h)}">
+    <header class="screen-head">
+      <button class="btn small" data-act="b-close">Back</button>
+      <input class="deck-title" data-input="b-name" value="${esc(draft.name)}" maxlength="${DECK_NAME_MAX}" aria-label="Deck name" />
+      <span class="count ${playable ? 'ok' : ''}">${size}<small> / ${DECK_SIZE}</small></span>
+    </header>
+    <div class="scroll" data-scroll="builder">
+      <div class="panel deck-info">
+        <p><strong>${esc(h.ability.name)}.</strong> ${esc(abilityText(h.ability))}</p>
         ${renderCurve(draft)}
+        <div class="segments slim lands">${lands}</div>
+        <p>${esc(landText(land(draft.landId)))}</p>
       </div>
-      <div class="chips lands"><small>Land</small>${lands}</div>
-      <p class="hint">${esc(landText(land(draft.landId)))}</p>
-      <div class="chips tabs">${tabs}</div>
-      ${renderListControls(state.view, colorsOf(h))}
+      <div class="screen-tools sticky"><div class="segments">${tabs}</div>${renderListControls(state.view, colorsOf(h))}</div>
+      <div class="grid">${cells}</div>${cells ? '' : `<p class="empty-note">${EMPTY_TAB[state.tab]}</p>`}
     </div>
-    <div class="pool">${rows || `<p class="hint">${EMPTY_TAB[state.tab]}</p>`}</div>
-    <div class="builder-foot">
+    <footer class="screen-foot">
       ${remove}
-      <button class="quiet" data-act="b-save">Save</button>
-      <button class="play" data-act="b-play" ${playable ? '' : 'disabled'}>${playable ? 'Save and play' : `${DECK_SIZE - size} more to play`}</button>
-    </div>
-  </div>`;
+      <button class="btn" data-act="b-save">Save</button>
+      <button class="btn primary grow" data-act="b-play" ${playable ? '' : 'disabled'}>${playable ? 'Play' : size < DECK_SIZE ? `Add ${DECK_SIZE - size} more` : 'Not ready'}</button>
+    </footer>
+    ${state.view.open ? renderCardSheet(state.view.open, 'list-close') : ''}
+  </section>`;
 }
 
 export function renderBuilder(): string {
@@ -230,10 +243,6 @@ export function builderTap(data: DOMStringMap): DeckDef | boolean {
       const found = decks.find((d) => d.id === data.deck);
       if (found) screen = editScreen(copyDeck(found), true);
       return true;
-    }
-    case 'play-saved': {
-      const found = decks.find((d) => d.id === data.deck);
-      return found && isPlayable(found) ? copyDeck(found) : true;
     }
     case 'b-close':
       screen = null;

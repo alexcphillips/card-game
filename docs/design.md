@@ -66,14 +66,14 @@ A color is interesting because of what it can't do. If every color can draw, rem
 
 ## Rules for a deck
 
-- 30 cards, at most 2 copies of a card, one color.
+- 30 cards, at most 2 copies of a card (one of a legendary), all in the hero's colors.
 - New cards are a last resort. Tune numbers first, swap a card second, add a mechanic last.
 
 ## Rules for the systems
 
 - **Combat is attacker declares, defender blocks.** The defender's choice is the main decision in the game, so effects that take it away (Sneak, Flying, stun, Can't Block) are strong and priced that way.
 - **Hidden information is only traps.** A set trap looks like a card in hand and unspent mana. Nothing else is secret, and the AI is held to the same rule.
-- **Heroes have a passive, not a button.** The passive rewards the color's own plan and does nothing for another color's.
+- **A hero's ability rewards its color's own plan** and does little for another color's.
 - **Mana grows by one a turn with no land cards**, so a hand is never dead for lack of mana. Only green adds to it.
 
 ## Heroes
@@ -96,6 +96,8 @@ A color is interesting because of what it can't do. If every color can draw, rem
 
 ## Feedback
 - **Every change on the board is shown where it happens**, and a card the opponent plays is held up long enough to read. A trap being set shows nothing, since it is a secret.
+- **Cards are handled like cards.** The player drags a card to play it, and what needs a target draws a line to it, so the card and the target's numbers are both in view. The opponent's card comes out of their hand and is turned over before it does anything.
+- **The battlefield holds units and nothing else**, and a unit shows its picture, attack, health and keyword marks. Its name and rules are a tap away. A small screen has room for what a decision needs and not for what is only good to know.
 - **Feedback never blocks a tap**, and it keeps to fades when the device asks for less motion.
 
 ## Two colors

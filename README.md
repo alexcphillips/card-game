@@ -1,6 +1,6 @@
 # card-game
 
-A fast, small card battler for the browser, phone first. Twelve heroes (two for each color and two that are two colors), each with a deck, 30-card decks, mana that grows by one each turn, and matches of about nine rounds. Text-only cards for now.
+A fast, small card battler for the browser, phone first. Twelve heroes (two for each color and two that are two colors), each with a deck, 30-card decks, mana that grows by one each turn, and matches of about nine rounds.
 
 ## Run
 
@@ -9,6 +9,7 @@ Needs Node 22.
 - `npm install`
 - `npm run dev` — the game at http://localhost:5190
 - `npm test` — rules tests
+- `npm run deploy` — tests, builds and puts the game on Cloudflare (`wrangler.jsonc`)
 - `npm run sim -- 500` — AI-against-AI matches for every pairing of decks, with win rates by match length. Run it after changing a card.
 - `npx tsx scripts/trace.ts red-rush green-growth 3` — prints one AI match turn by turn.
 
@@ -16,7 +17,9 @@ Needs Node 22.
 
 - `content/` — cards, heroes, decks, lands and upgrades as JSON. Card rules text is built from this data, never written by hand.
 - `src/game/` — the rules engine and the AI. No DOM in here: it takes actions and returns state, and is deterministic for a seed, so it can run on a server later.
-- `src/ui/` — the browser UI, redrawn from the game state after every action: the match (`main.ts`), the deck builder (`builder.ts`), the collection screen (`collection.ts`), the profile, goals and card pack shop (`profile.ts`), the backup screen (`backup.ts`), and what each action looks like (`fx.ts`). The builder and the collection share one card list with its color filter and sorts (`card-list.ts`).
+- `src/ui/` — the browser UI, redrawn from the state after every tap. `main.ts` is the frame: the four tabs and what's open over them. The tabs are Play (`home.ts`), Decks (`builder.ts`), Cards (`collection.ts`) and Packs (`profile.ts`, which also draws the daily goals and difficulty). `match.ts` is the match, `fx.ts` what each action looks like, `motion.ts` how cards fly, turn over and slide, and `drag.ts` picking things up with a finger or the mouse. `card-view.ts` draws a card everywhere, `card-list.ts` is the grid with its filters, `backup.ts` is Settings. `styles.css` is the whole look, with the colors named at the top.
+- `content/art.json` — which picture each card, hero, land and keyword uses, by its name on [game-icons.net](https://game-icons.net) (CC BY 3.0, credited in Settings). After changing it run `npm run art`, which copies just those pictures into `src/ui/icons.json`.
+- **Vertical only.** An installed app is held upright by the manifest. A phone's browser can't be stopped from turning the page, so `stage.ts` turns the game back, and `turned-scroll.ts` handles scrolling while it is.
 - `scripts/` — the balance check and the match trace.
 
 ## Collection, packs and deck building
@@ -29,7 +32,7 @@ The ready-made decks can always be played. The deck builder makes decks from own
 
 **Difficulty.** Easy, Normal or Hard, picked on the first screen. A harder opponent pays more gold for a win. Hard also plays stronger decks (`content/hard-decks.json`); after changing cards, `scripts/tune-decks.ts` makes them again.
 
-**Saving.** Everything is kept in the browser: the collection, decks, goals, and the match in progress, which picks up where it was left. The Backup screen turns the collection and decks into a code to keep, or to paste on another device. There is no account or server.
+**Saving.** Everything is kept in the browser: the collection, decks, goals, and the match in progress, which picks up where it was left. Settings turns the collection and decks into a code to keep, or to paste on another device. There is no account or server.
 
 The rules for all of this are in `src/game/collection.ts` and `src/game/saved-decks.ts`; the reasons are in [docs/design.md](docs/design.md).
 
