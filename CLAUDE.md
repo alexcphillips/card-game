@@ -14,6 +14,7 @@ Weigh a feature or a card against these before building it:
 Read only what the task needs. **Code and `content/` are the source of truth;** docs hold the rules and the reasons.
 - [README.md](README.md): commands, what each file does, and the rules of play. Read its Rules section before touching the engine.
 - [docs/design.md](docs/design.md): why each color, card, hero, deck and system rule is what it is. **Read the matching section before adding or changing a card, hero, land or mechanic.**
+- [docs/roadmap.md](docs/roadmap.md): the open work, with the questions waiting on the user. Read it when starting an item, and delete the item when it's done.
 - `src/game/colors.ts`: which color may use which mechanic, stat budgets and cost caps. Tests hold every card to it.
 
 ## Standing rules
