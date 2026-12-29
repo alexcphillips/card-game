@@ -2,13 +2,14 @@
 // cards the player owns. Built decks are kept in the browser's local storage. Like the match screen, it is
 // redrawn from its state and reads taps from data-act.
 import { ownedCount, ownsDeck } from '../game/collection';
-import { DECK_SIZE, MAX_COPIES, colorsOf, deckBreaks } from '../game/colors';
-import { HEROES, abilityText, card, hero } from '../game/content';
+import { DECK_SIZE, colorsOf, copyLimit, deckBreaks } from '../game/colors';
+import { HEROES, abilityText, card, hero, land, landText } from '../game/content';
 import {
   DECK_NAME_MAX,
   changeCount,
   deckSize,
   legalCards,
+  legalLands,
   newDeck,
   parseSavedDecks,
   serializeSavedDecks,
@@ -18,6 +19,7 @@ import { arrange, listTap, newListView, renderCardRow, renderListControls } from
 import type { ListView } from './card-list';
 import { colorClasses, colorNames, esc } from './common';
 import { getProfile } from './profile';
+import { readStored, writeStored } from './storage';
 
 const STORAGE_KEY = 'card-game.decks';
 
@@ -36,23 +38,17 @@ interface EditScreen {
 type Screen = { kind: 'heroes' } | EditScreen;
 
 let screen: Screen | null = null;
-let decks: DeckDef[] = loadDecks();
+let decks: DeckDef[] = parseSavedDecks(readStored(STORAGE_KEY));
 
-function loadDecks(): DeckDef[] {
-  try {
-    return parseSavedDecks(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    // Storage can be switched off (private browsing); the builder still works for this visit.
-    return [];
-  }
-}
+const storeDecks = (): void => writeStored(STORAGE_KEY, serializeSavedDecks(decks));
 
-function storeDecks(): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, serializeSavedDecks(decks));
-  } catch {
-    // Nothing to do: the decks stay in memory until the page is closed.
-  }
+export const getDecks = (): DeckDef[] => decks;
+
+/** Puts restored decks in place of these. */
+export function replaceDecks(restored: DeckDef[]): void {
+  decks = restored;
+  screen = null;
+  storeDecks();
 }
 
 export const builderOpen = (): boolean => screen !== null;
@@ -131,7 +127,7 @@ function shownCards(state: EditScreen): CardDef[] {
 function renderStepper(def: CardDef, count: number, full: boolean): string {
   const have = owned(def.id);
   if (have === 0) return '<span class="pack-note">Not owned<br>Find it in a pack</span>';
-  const limit = Math.min(MAX_COPIES, have);
+  const limit = Math.min(copyLimit(def), have);
   return `<span class="stepper">
       <button data-act="b-less" data-card="${def.id}" ${count === 0 ? 'disabled' : ''} aria-label="Remove one ${esc(def.name)}">−</button>
       <b>${count}<small>/${limit}</small></b>
@@ -173,6 +169,9 @@ function renderEdit(state: EditScreen): string {
   const tabs = (Object.keys(TAB_NAMES) as Tab[])
     .map((tab) => `<button class="chip ${state.tab === tab ? 'on' : ''}" data-act="b-tab" data-tab="${tab}">${TAB_NAMES[tab]}</button>`)
     .join('');
+  const lands = legalLands(h)
+    .map((def) => `<button class="chip ${draft.landId === def.id ? 'on' : ''}" data-act="b-land" data-land="${def.id}">${esc(def.name)}</button>`)
+    .join('');
   const remove = !state.saved
     ? ''
     : state.confirmDelete
@@ -189,6 +188,8 @@ function renderEdit(state: EditScreen): string {
         <b class="${playable ? 'ok' : ''}">${size} / ${DECK_SIZE}</b>
         ${renderCurve(draft)}
       </div>
+      <div class="chips lands"><small>Land</small>${lands}</div>
+      <p class="hint">${esc(landText(land(draft.landId)))}</p>
       <div class="chips tabs">${tabs}</div>
       ${renderListControls(state.view, colorsOf(h))}
     </div>
@@ -251,6 +252,11 @@ export function builderTap(data: DOMStringMap): DeckDef | boolean {
         changeCount(state.draft, data.card, data.act === 'b-more' ? 1 : -1, owned(data.card));
       }
       return true;
+    case 'b-land': {
+      const found = legalLands(hero(state.draft.heroId)).find((def) => def.id === data.land);
+      if (found) state.draft.landId = found.id;
+      return true;
+    }
     case 'b-tab':
       if (data.tab === 'owned' || data.tab === 'deck' || data.tab === 'unowned') state.tab = data.tab;
       return true;

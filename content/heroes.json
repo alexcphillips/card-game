@@ -24,7 +24,7 @@
     "id": "dawn-marshal",
     "name": "Dawn Marshal",
     "faction": "white",
-    "health": 22,
+    "health": 24,
     "ability": {"name": "Muster", "kind": "wideAttack", "units": 3, "attack": 1}
   },
   {
@@ -45,14 +45,14 @@
     "id": "ash-marksman",
     "name": "Ash Marksman",
     "faction": "red",
-    "health": 23,
+    "health": 26,
     "ability": {"name": "Sure Shot", "kind": "power", "cost": 2, "effect": {"type": "damage", "amount": 1, "target": "enemy"}}
   },
   {
     "id": "levy-captain",
     "name": "Levy Captain",
     "faction": "white",
-    "health": 20,
+    "health": 24,
     "ability": {"name": "First Muster", "kind": "opening", "effect": {"type": "summon", "cardId": "recruit", "count": 1}}
   },
   {
@@ -74,7 +74,7 @@
     "name": "Pyre Reaver",
     "faction": "red",
     "secondFaction": "black",
-    "health": 24,
+    "health": 21,
     "ability": {"name": "Blood Price", "kind": "power", "cost": 1, "effect": {"type": "sacrifice", "target": "friendlyUnit", "then": {"type": "damageHero", "amount": 2}}}
   },
   {

@@ -2,7 +2,9 @@
 import cardsJson from '../../content/cards.json';
 import heroesJson from '../../content/heroes.json';
 import decksJson from '../../content/decks.json';
-import type { CardDef, CardType, DeckDef, Effect, HeroDef, Keyword, Ability, TrapRule } from './types';
+import landsJson from '../../content/lands.json';
+import upgradesJson from '../../content/upgrades.json';
+import type { CardDef, CardType, DeckDef, Effect, HeroDef, Keyword, LandDef, Ability, TrapRule, TriggerEvent, UnitKind, UpgradeDef } from './types';
 
 const byId = <T extends { id: string }>(list: T[]): Record<string, T> =>
   Object.fromEntries(list.map((x) => [x.id, x]));
@@ -10,6 +12,23 @@ const byId = <T extends { id: string }>(list: T[]): Record<string, T> =>
 export const CARDS = byId(cardsJson as unknown as CardDef[]);
 export const HEROES = byId(heroesJson as unknown as HeroDef[]);
 export const DECKS = byId(decksJson as unknown as DeckDef[]);
+
+export const LANDS = byId(landsJson as unknown as LandDef[]);
+export const UPGRADES = byId(upgradesJson as unknown as UpgradeDef[]);
+/** The land with no effect, open to every hero. */
+export const PLAIN_LAND = 'open-ground';
+
+export function land(id: string): LandDef {
+  const def = LANDS[id];
+  if (!def) throw new Error(`Unknown land: ${id}`);
+  return def;
+}
+
+export function upgrade(id: string): UpgradeDef {
+  const def = UPGRADES[id];
+  if (!def) throw new Error(`Unknown upgrade: ${id}`);
+  return def;
+}
 
 export function card(id: string): CardDef {
   const def = CARDS[id];
@@ -30,6 +49,8 @@ export function deck(id: string): DeckDef {
 }
 
 export const TYPE_NAMES: Record<CardType, string> = { unit: 'Unit', spell: 'Spell', trap: 'Trap', artifact: 'Artifact' };
+
+export const KIND_NAMES: Record<UnitKind, string> = { beast: 'Beast' };
 
 export const KEYWORD_NAMES: Record<Keyword, string> = {
   haste: 'Haste',
@@ -93,8 +114,10 @@ export function effectText(effect: Effect, onUnit = false): string {
       return `Enemy units get -${effect.attack} attack.`;
     case 'buffSelf':
       return `Gets ${stats(effect.attack, effect.health)}.`;
-    case 'buffAll':
-      return `Your other units get ${stats(effect.attack, effect.health)}.`;
+    case 'buffAll': {
+      const gives = [effect.attack !== 0 || effect.health !== 0 ? stats(effect.attack, effect.health) : '', keywordList(effect.keywords)];
+      return `Your other units get ${gives.filter(Boolean).join(' and ')}.`;
+    }
     case 'rally':
       return `Your units get ${signed(effect.attack)} attack this turn.`;
     case 'gainMaxMana':
@@ -132,6 +155,34 @@ export function effectText(effect: Effect, onUnit = false): string {
       return `Discard the cheapest unit in your hand: ${effectText(effect.then)}`;
     case 'discountNext':
       return `The next card you play this turn costs ${effect.amount} less.`;
+    case 'draft': {
+      const what = effect.cardType ? TYPE_NAMES[effect.cardType].toLowerCase() : 'card';
+      const limit = effect.maxCost === undefined ? '' : ` that costs ${effect.maxCost} or less`;
+      return `Draft ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what}${limit}.`;
+    }
+    case 'transform':
+      return `Transform an enemy unit into ${tokens(effect.cardId, 1)}.`;
+    case 'breakArtifact':
+      if (effect.charges === undefined) return 'Destroy an enemy artifact.';
+      return `Remove ${effect.charges} ${effect.charges === 1 ? 'charge' : 'charges'} from an enemy artifact.`;
+    case 'upgrade':
+      return 'Draft an upgrade for one of your units.';
+    case 'upgradeSelf':
+      return 'Draft an upgrade for this unit.';
+    case 'destroyAll':
+      return `Destroy every unit with ${effect.minAttack} attack or more, yours too.`;
+    case 'changeAll':
+      return `Every unit gets ${stats(effect.attack, effect.health)}, yours too.`;
+    case 'copyUnit':
+      return 'Summon a copy of one of your units.';
+    case 'steal':
+      return `Take control of an enemy unit with ${effect.maxAttack} attack or less.`;
+    case 'addRandom':
+      return `Add a random ${KIND_NAMES[effect.kind]} to your hand.`;
+    case 'ifUnitDied': {
+      const then = effectText(effect.then, onUnit);
+      return `If a unit died this turn, ${then[0]!.toLowerCase()}${then.slice(1)}`;
+    }
   }
 }
 
@@ -156,6 +207,23 @@ export function trapText(rule: TrapRule): string {
     case 'revive':
       return 'When one of your units dies, summon it again.';
   }
+}
+
+const TRIGGER_TEXT: Record<TriggerEvent, string> = {
+  spell: 'After you play a spell',
+  unit: 'After you play another unit',
+  draw: 'After you draw a card',
+  turnStart: 'At the start of your turn',
+  turnEnd: 'At the end of your turn',
+};
+
+/** What an upgrade gives, in words. */
+export const upgradeText = (def: UpgradeDef): string =>
+  [def.attack !== 0 || def.health !== 0 ? stats(def.attack, def.health) : '', keywordList(def.keywords)].filter(Boolean).join(' and ');
+
+export function landText(def: LandDef): string {
+  if (!def.effect) return 'You gain mana on every turn.';
+  return `From turn ${def.fromTurn}, each turn has a ${def.chance}% chance of this instead of new mana: ${effectText(def.effect)}`;
 }
 
 const ORDINALS: Record<number, string> = { 2: 'second', 3: 'third', 4: 'fourth' };
@@ -199,6 +267,10 @@ export function effectsText(def: CardDef): string {
   } else if (main) parts.push(main.replace('Your other units', 'Your units'));
   if (def.onAttack) parts.push(`Attack: ${effectText(def.onAttack, true)}`);
   if (def.finale) parts.push(`Finale: ${effectText(def.finale, true)}`);
+  if (def.trigger) parts.push(`${TRIGGER_TEXT[def.trigger.when]}: ${effectText(def.trigger.effect, true)}`);
+  if (def.evolves) {
+    parts.push(`When you play another unit with ${def.evolves.maxHealth} health or less, transform it into a random ${KIND_NAMES[def.evolves.kind]}.`);
+  }
   return parts.join(' ');
 }
 
@@ -214,7 +286,12 @@ export function cardText(def: CardDef): string {
   if (text.includes('Debut:')) parts.push('(Debut happens when the unit is played.)');
   if (text.includes('Attack:')) parts.push('(Attack happens each time the unit is sent to attack.)');
   if (text.includes('Finale:')) parts.push('(Finale happens when the unit is destroyed.)');
-  if (text.includes('costs') && text.includes('less')) parts.push('(A trap always keeps its cost.)');
+  if (text.includes('Draft an upgrade')) parts.push('(You pick one of three upgrades. An upgrade lasts.)');
+  else if (text.includes('Draft ')) parts.push('(Draft: pick one of three random cards in your colors to add to your hand. Cards that draft are never offered.)');
+  if (/[Tt]ransform/.test(text)) parts.push('(A transformed unit loses everything it had. Its Finale and the new Debut do not happen.)');
+  if (def.evolves) parts.push(`(The ${KIND_NAMES[def.evolves.kind]} is one in your colors, and comes after the Debut of the unit you played.)`);
+  if (/costs \d+ less/.test(text)) parts.push('(A trap always keeps its cost.)');
+  if (def.legendary) parts.push('(Legendary: one copy in a deck.)');
   if (def.signature) parts.push(`(A signature card of ${hero(def.signature).name}.)`);
   if (def.type === 'trap') parts.push('(A set trap is hidden and holds its mana back each turn until it springs.)');
   return parts.join(' ');

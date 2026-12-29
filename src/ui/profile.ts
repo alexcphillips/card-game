@@ -1,6 +1,9 @@
 // The player's profile (gold and owned cards) kept in the browser's local storage, and the card pack shop.
+import { LEVELS, LEVEL_NAMES } from '../game/ai';
+import type { Level } from '../game/ai';
 import {
   DUPLICATE_GOLD,
+  MATCH_GOLD,
   PACK_PRICE,
   PACK_SIZE,
   RARITY_NAMES,
@@ -9,40 +12,81 @@ import {
   openPack,
   parseProfile,
   payMatch,
+  refreshGoals,
   serializeProfile,
 } from '../game/collection';
-import type { PackCard, Profile } from '../game/collection';
+import type { MatchPay, PackCard, Profile } from '../game/collection';
+import { copyLimit } from '../game/colors';
 import { TYPE_NAMES, card } from '../game/content';
+import { goalDef } from '../game/goals';
+import type { MatchReport } from '../game/goals';
 import { colorClasses, esc, shortText } from './common';
+import { readStored, writeStored } from './storage';
 
 const STORAGE_KEY = 'card-game.profile';
 
-function load(): Profile {
-  try {
-    return parseProfile(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    // Storage can be switched off (private browsing); the profile then lasts for this visit only.
-    return parseProfile(null);
-  }
-}
+const profile: Profile = parseProfile(readStored(STORAGE_KEY));
 
-const profile: Profile = load();
-
-function store(): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, serializeProfile(profile));
-  } catch {
-    // Nothing to do: the profile stays in memory until the page is closed.
-  }
-}
+const store = (): void => writeStored(STORAGE_KEY, serializeProfile(profile));
 
 export const getProfile = (): Profile => profile;
 
-/** Pays the player for a finished match, saves, and returns the gold added. */
-export function rewardMatch(result: 'win' | 'draw' | 'loss'): number {
-  const gold = payMatch(profile, result);
+/** Puts a restored profile in place of this one. */
+export function replaceProfile(restored: Profile): void {
+  Object.assign(profile, restored);
   store();
-  return gold;
+}
+
+/** The player's own calendar day, as 2026-12-29. */
+function today(): string {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+
+/** Pays the player for a finished match and the goals it completed, and saves. */
+export function rewardMatch(report: MatchReport, level: Level): MatchPay {
+  const pay = payMatch(profile, report, level, today());
+  store();
+  return pay;
+}
+
+const LEVEL_NOTES: Record<Level, string> = {
+  easy: 'Makes mistakes and often forgets to block.',
+  normal: 'Takes the best play it sees, one card at a time.',
+  hard: 'Plans its whole turn and your attack after it.',
+};
+
+/** The opponent's difficulty, for the first screen. */
+export function renderLevels(): string {
+  const chips = LEVELS.map((l) => `<button class="chip ${profile.level === l ? 'on' : ''}" data-act="level" data-level="${l}">${LEVEL_NAMES[l]}</button>`).join('');
+  return `<h2>Opponent</h2><div class="chips tabs">${chips}</div>
+    <p class="hint">${LEVEL_NOTES[profile.level]} A win pays ${MATCH_GOLD[profile.level].win} gold.</p>`;
+}
+
+/** Handles a tap on the difficulty. Returns whether it did. */
+export function levelTap(data: DOMStringMap): boolean {
+  const level = data.act === 'level' ? LEVELS.find((l) => l === data.level) : undefined;
+  if (!level) return false;
+  profile.level = level;
+  store();
+  return true;
+}
+
+/** Today's goals and how far along they are, for the first screen. */
+export function renderGoals(): string {
+  if (refreshGoals(profile, today())) store();
+  const rows = profile.goals.list
+    .map(({ id, progress }) => {
+      const goal = goalDef(id);
+      if (!goal) return '';
+      const done = progress >= goal.need;
+      return `<div class="goal ${done ? 'done' : ''}">
+        <span>${esc(goal.text)}</span><small>${done ? 'Done' : `${progress} of ${goal.need}`}</small><b class="gold">${done ? '✓' : `+${goal.gold}`}</b>
+        <i style="width:${Math.round((progress / goal.need) * 100)}%"></i>
+      </div>`;
+    })
+    .join('');
+  return `<h2>Today's goals</h2><div class="goals">${rows}</div>`;
 }
 
 let shopOpen = false;
@@ -56,6 +100,7 @@ export function renderWallet(): string {
   return `<div class="wallet">
     <span><b class="gold">${profile.gold}</b> gold · ${owned} of ${total} cards</span>
     <span class="wallet-buttons">
+      <button class="quiet" data-act="bk-open">Backup</button>
       <button class="quiet" data-act="col-open">Collection</button>
       <button class="build" data-act="shop-open">Card packs</button>
     </span>
@@ -65,7 +110,7 @@ export function renderWallet(): string {
 function renderPackCard(got: PackCard): string {
   const def = card(got.cardId);
   const stats = def.type === 'unit' ? `${def.attack}/${def.health}` : TYPE_NAMES[def.type];
-  const note = got.duplicateGold > 0 ? `Already have both · +${got.duplicateGold} gold` : `Now own ${profile.owned[def.id] ?? 0}`;
+  const note = got.duplicateGold > 0 ? `Already have ${copyLimit(def) === 1 ? 'it' : 'both'} · +${got.duplicateGold} gold` : `Now own ${profile.owned[def.id] ?? 0}`;
   return `<div class="pool-row ${colorClasses(def)} rarity-${def.rarity}">
     <span class="pool-card">
       <span class="cost">${def.cost}</span>
@@ -84,7 +129,7 @@ export function renderShop(): string {
     <div class="builder-top"><button class="back" data-act="shop-close">Back</button><h1>Card packs</h1></div>
     <p class="hint">You have <b class="gold">${profile.gold}</b> gold and own ${owned} of ${total} cards. Gold comes from playing matches; it can't be bought.</p>
     <div class="pack-offer">
-      <span><b>Card pack</b><br><small>${PACK_SIZE} cards, the last one rare or better. A card you already have two of becomes ${DUPLICATE_GOLD.common} to ${DUPLICATE_GOLD.epic} gold.</small></span>
+      <span><b>Card pack</b><br><small>${PACK_SIZE} cards, the last one rare or better. A card you already have every copy of becomes ${DUPLICATE_GOLD.common} to ${DUPLICATE_GOLD.epic} gold.</small></span>
       <button class="play" data-act="shop-buy" ${affordable ? '' : 'disabled'}>${affordable ? `Buy · ${PACK_PRICE}` : `${PACK_PRICE - profile.gold} gold short`}</button>
     </div>
     ${opened}

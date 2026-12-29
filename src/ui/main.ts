@@ -1,8 +1,11 @@
 // The browser UI: a deck picker (with the deck builder in builder.ts), the opening-hand redraw, then one match against the AI. The player
 // is always player 0. The whole screen is redrawn from the game state after every action; taps are
 // read from data-act.
-import { AI_STYLES, chooseAction } from '../game/ai';
-import { DECKS, KEYWORD_NAMES, KEYWORD_RULES, STUN_RULE, TYPE_NAMES, abilityText, card, cardText, effectsText, hero } from '../game/content';
+import { AI_STYLES, LEVEL_NAMES, chooseAction } from '../game/ai';
+import type { Level } from '../game/ai';
+import type { MatchPay } from '../game/collection';
+import { colorsOf } from '../game/colors';
+import { DECKS, KEYWORD_NAMES, KEYWORD_RULES, KIND_NAMES, STUN_RULE, TYPE_NAMES, abilityText, card, cardText, effectsText, hero, land, landText, upgrade, upgradeText } from '../game/content';
 import {
   activateTargets,
   applyAction,
@@ -11,6 +14,7 @@ import {
   canAttack,
   canPlay,
   canUsePower,
+  cloneState,
   costOf,
   createGame,
   decider,
@@ -21,29 +25,41 @@ import {
   spendable,
   unitAttack,
 } from '../game/engine';
+import { parseMatch, serializeMatch } from '../game/saved-match';
 import type { Ability, Action, Artifact, CardDef, DeckDef, GameState, PlayerId, Target, Unit } from '../game/types';
+import { backupInput, backupIsOpen, backupTap, renderBackup } from './backup';
 import { builderInput, builderOpen, builderTap, renderBuilder, renderSavedDecks } from './builder';
 import { collectionIsOpen, collectionTap, renderCollection } from './collection';
 import { colorClasses, colorNames, esc, shortText } from './common';
-import { renderShop, renderWallet, rewardMatch, shopIsOpen, shopTap } from './profile';
+import { BANNER_MS, clearFx, lookBefore, showAction } from './fx';
+import { getProfile, levelTap, renderGoals, renderLevels, renderShop, renderWallet, rewardMatch, shopIsOpen, shopTap } from './profile';
+import { keepStorage, readStored, writeStored } from './storage';
 
 const ME: PlayerId = 0;
 const AI: PlayerId = 1;
 const AI_STEP_MS = 700;
 const LOG_LINES = 3;
+const MATCH_KEY = 'card-game.match';
 
 type Selection =
   | { kind: 'hand'; index: number }
   | { kind: 'trap'; index: number }
+  | { kind: 'draft'; index: number }
   | { kind: 'artifact'; uid: number }
   | { kind: 'inspect'; uid: number }
-  | { kind: 'ability'; player: PlayerId };
+  | { kind: 'ability'; player: PlayerId }
+  | { kind: 'land'; player: PlayerId };
 
 let game: GameState | null = null;
 let selection: Selection | null = null;
 let aiStyle = AI_STYLES.red!;
+/** The opponent's difficulty for this match, fixed when it starts. */
+let level: Level = 'normal';
+/** The match menu: the whole log, and giving up. */
+let menuOpen = false;
+let confirmConcede = false;
 /** Gold paid for the match on screen, once it has ended. Null until then, so it is paid once. */
-let reward: number | null = null;
+let reward: MatchPay | null = null;
 /** My units picked to attack with, before the attack is declared. */
 const attackPick = new Set<number>();
 /** My blocks so far: blocker uid to attacker uid. */
@@ -54,6 +70,7 @@ const mulliganPick = new Set<number>();
 
 const app = document.getElementById('app')!;
 const myMain = () => game !== null && game.winner === null && game.phase === 'main' && game.active === ME;
+const myDraft = () => game !== null && game.winner === null && game.phase === 'draft' && game.active === ME;
 const myBlock = () => game !== null && game.winner === null && game.phase === 'block' && decider(game) === ME;
 
 function clearPicks(): void {
@@ -68,27 +85,68 @@ function startMatch(myDeck: string | DeckDef): void {
   const others = Object.keys(DECKS).filter((id) => id !== myDeck);
   const theirDeck = others[Math.floor(Math.random() * others.length)] ?? myDeck;
   game = createGame([myDeck, theirDeck], (Math.random() * 2 ** 31) | 0);
-  aiStyle = AI_STYLES[hero(game.players[AI].heroId).faction] ?? AI_STYLES.red!;
-  reward = null;
-  clearPicks();
-  render();
+  level = getProfile().level;
+  enterMatch();
 }
 
-function scheduleAi(): void {
-  setTimeout(() => {
+/** Shows the match now in `game`, new or picked up where it was left. */
+function enterMatch(): void {
+  aiStyle = AI_STYLES[hero(game!.players[AI].heroId).faction] ?? AI_STYLES.red!;
+  reward = null;
+  menuOpen = confirmConcede = false;
+  clearPicks();
+  saveMatch();
+  render();
+  if (decider(game!) === AI) scheduleAi();
+}
+
+/** Keeps the match in progress, so closing the page doesn't lose it. A finished one is not kept: it has been paid. */
+function saveMatch(): void {
+  writeStored(MATCH_KEY, game && game.winner === null ? serializeMatch({ state: game, level }) : null);
+}
+
+function leaveMatch(): void {
+  game = null;
+  menuOpen = confirmConcede = false;
+  clearPicks();
+  clearFx();
+  saveMatch();
+}
+
+/** Does an action for either player, redraws, shows what it did, and hands on to the opponent if they are next. */
+function step(action: Action, who: PlayerId): void {
+  if (!game) return;
+  const before = lookBefore(cloneState(game));
+  applyAction(game, action);
+  if (who === ME) clearPicks();
+  // Pay before the save is cleared, so a match can't end unpaid.
+  payIfOver();
+  saveMatch();
+  render();
+  const banner = showAction(before, game, action, who, ME, (id) => `<div class="card playable ${colorClasses(card(id))}">${cardFace(card(id))}</div>`);
+  if (game.winner === null && decider(game) === AI) scheduleAi(banner ? BANNER_MS : AI_STEP_MS);
+}
+
+function payIfOver(): void {
+  if (!game || game.winner === null || reward) return;
+  const player = game.players[ME];
+  const result = game.winner === 'draw' ? 'draw' : game.winner === ME ? 'win' : 'loss';
+  reward = rewardMatch({ result, colors: colorsOf(hero(player.heroId)), tally: player.tally }, level);
+}
+
+/** Set while the opponent's next move is on its way, so a match never has two on the way at once. */
+let aiTimer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleAi(wait = AI_STEP_MS): void {
+  clearTimeout(aiTimer);
+  aiTimer = setTimeout(() => {
     if (!game || game.winner !== null || decider(game) !== AI) return;
-    applyAction(game, chooseAction(game, aiStyle));
-    render();
-    scheduleAi();
-  }, AI_STEP_MS);
+    step(chooseAction(game, aiStyle, level), AI);
+  }, wait);
 }
 
 function act(action: Action): void {
-  if (!game) return;
-  applyAction(game, action);
-  clearPicks();
-  render();
-  if (game.winner === null && decider(game) === AI) scheduleAi();
+  step(action, ME);
 }
 
 function findUnit(uid: number): { unit: Unit; owner: PlayerId } | null {
@@ -150,7 +208,7 @@ app.addEventListener('click', (event) => {
   const el = (event.target as HTMLElement).closest<HTMLElement>('[data-act]');
   const data = el?.dataset ?? {};
   if (!game) {
-    if (shopTap(data.act) || collectionTap(data)) return render();
+    if (shopTap(data.act) || collectionTap(data) || levelTap(data) || backupTap(data.act, render)) return render();
     const built = builderTap(data);
     if (typeof built === 'object') return startMatch(built);
     if (built) return render();
@@ -160,8 +218,17 @@ app.addEventListener('click', (event) => {
       startMatch(data.deck!);
       return;
     case 'again':
-      game = null;
-      clearPicks();
+      leaveMatch();
+      break;
+    case 'menu':
+      menuOpen = !menuOpen;
+      confirmConcede = false;
+      break;
+    case 'concede':
+      confirmConcede = true;
+      break;
+    case 'concede-yes':
+      leaveMatch();
       break;
     case 'mull': {
       const i = Number(data.i);
@@ -182,6 +249,14 @@ app.addEventListener('click', (event) => {
       selection = selection?.kind === 'trap' && selection.index === index ? null : { kind: 'trap', index };
       break;
     }
+    case 'draft': {
+      const index = Number(data.i);
+      selection = selection?.kind === 'draft' && selection.index === index ? null : { kind: 'draft', index };
+      break;
+    }
+    case 'take':
+      if (myDraft() && selection?.kind === 'draft') return act({ type: 'draft', index: selection.index });
+      break;
     case 'play':
       if (game && selection?.kind === 'hand' && canPlay(game, selection.index)) return act({ type: 'play', handIndex: selection.index });
       break;
@@ -196,6 +271,7 @@ app.addEventListener('click', (event) => {
       break;
     case 'artifact': {
       const uid = Number(data.uid);
+      if (aim({ kind: 'artifact', uid })) return;
       selection = selection?.kind === 'artifact' && selection.uid === uid ? null : { kind: 'artifact', uid };
       break;
     }
@@ -210,6 +286,9 @@ app.addEventListener('click', (event) => {
     }
     case 'ability':
       selection = { kind: 'ability', player: Number(data.p) as PlayerId };
+      break;
+    case 'land':
+      selection = { kind: 'land', player: Number(data.p) as PlayerId };
       break;
     case 'go':
       tapGo();
@@ -234,6 +313,8 @@ function renderPicker(): string {
     .join('');
   return `<div class="picker"><h1>Choose your deck</h1>
     ${renderWallet()}
+    ${renderGoals()}
+    ${renderLevels()}
     <p class="hint">You play against one of the ready-made decks, picked at random. Every match pays gold.</p>
     ${renderSavedDecks()}<h2>Ready-made decks</h2>${decks}</div>`;
 }
@@ -317,23 +398,27 @@ function renderBoard(owner: PlayerId, targets: Target[]): string {
   return `<div class="board ${owner === ME ? 'mine' : 'theirs'}">${units || '<span class="empty">No units</span>'}</div>`;
 }
 
-function renderArtifacts(owner: PlayerId): string {
+function renderArtifacts(owner: PlayerId, targets: Target[]): string {
   const g = game!;
+  const ground = land(g.players[owner].landId);
+  const landChip = ground.effect ? `<button class="relic land ${selection?.kind === 'land' && selection.player === owner ? 'selected' : ''}" data-act="land" data-p="${owner}">${esc(ground.name)}</button>` : '';
   const chips = g.players[owner].artifacts
     .map((a: Artifact) => {
       const classes = ['relic'];
       if (owner === ME && myMain() && canActivate(g, a.uid)) classes.push('ready');
       if (selection?.kind === 'artifact' && selection.uid === a.uid) classes.push('selected');
+      if (isTarget(targets, { kind: 'artifact', uid: a.uid })) classes.push('target');
       return `<button class="${classes.join(' ')}" data-act="artifact" data-uid="${a.uid}">${esc(card(a.cardId).name)} <b>${'●'.repeat(a.charges)}</b></button>`;
     })
     .join('');
-  return chips ? `<div class="relics">${chips}</div>` : '';
+  return chips || landChip ? `<div class="relics">${landChip}${chips}</div>` : '';
 }
 
 function goLabel(): { text: string; ready: boolean; gold: boolean } {
   if (myBlock()) return { text: blockPick.size > 0 ? `Block (${blockPick.size})` : 'No blocks', ready: true, gold: true };
   if (myMain() && attackPick.size > 0) return { text: `Attack (${attackPick.size})`, ready: true, gold: true };
   if (myMain()) return { text: 'End turn', ready: true, gold: false };
+  if (myDraft()) return { text: 'Pick a card', ready: false, gold: false };
   return { text: 'Their turn', ready: false, gold: false };
 }
 
@@ -370,6 +455,24 @@ function renderHero(owner: PlayerId, targets: Target[]): string {
 
 function renderHand(): string {
   const g = game!;
+  // While drafting, the cards on offer take the hand's place, so the board stays in view for the choice.
+  if (myDraft() && g.draft?.kind === 'upgrade') {
+    const offers = g.draft.options.map((id, index) => {
+      const def = upgrade(id);
+      const selected = selection?.kind === 'draft' && selection.index === index ? 'selected' : '';
+      return `<button class="card playable ${def.faction} ${selected}" data-act="draft" data-i="${index}">
+        <span class="card-name upgrade-name">${esc(def.name)}</span><span class="card-text">${esc(upgradeText(def))}</span><span class="spell-tag">Upgrade</span></button>`;
+    });
+    return `<div class="hand">${offers.join('')}</div>`;
+  }
+  if (myDraft()) {
+    const offers = (g.draft?.options ?? []).map((id, index) => {
+      const def = card(id);
+      const selected = selection?.kind === 'draft' && selection.index === index ? 'selected' : '';
+      return `<button class="card playable ${colorClasses(def)} ${selected}" data-act="draft" data-i="${index}">${cardFace(def, costOf(g.players[ME], id))}</button>`;
+    });
+    return `<div class="hand">${offers.join('')}</div>`;
+  }
   const cards = g.players[ME].hand.map((id, index) => {
     const def = card(id);
     const classes = ['card', colorClasses(def)];
@@ -395,18 +498,35 @@ function unitNotes(unit: Unit): string {
   return notes.filter(Boolean).join(' ') || 'No abilities.';
 }
 
+/** The unit an upgrade is being picked for. A trap may have killed it since. */
+function draftedUnitName(uid: number): string {
+  const found = findUnit(uid);
+  return found ? card(found.unit.cardId).name : 'the lost unit';
+}
+
 function renderDetail(targets: Target[]): string {
   const g = game!;
   let title = '';
   let body = '';
   let action = '';
   const sel = selection;
-  if (sel?.kind === 'hand' && g.players[ME].hand[sel.index] !== undefined) {
-    const def = card(g.players[ME].hand[sel.index]!);
+  const shown = sel?.kind === 'hand' ? g.players[ME].hand[sel.index] : sel?.kind === 'draft' && g.draft?.kind === 'card' ? g.draft.options[sel.index] : undefined;
+  if (sel?.kind === 'draft' && g.draft?.kind === 'upgrade' && g.draft.options[sel.index] !== undefined) {
+    const def = upgrade(g.draft.options[sel.index]!);
+        title = `${def.name} · Upgrade`;
+    body = `${draftedUnitName(g.draft.unit)} gets ${upgradeText(def)}.${(def.keywords ?? []).map((k) => ` ${KEYWORD_RULES[k]}`).join('')}`;
+    action = '<button class="play" data-act="take">Take</button>';
+  } else if (sel?.kind === 'land') {
+    const ground = land(g.players[sel.player].landId);
+    title = `${ground.name} · ${sel.player === ME ? 'your' : "opponent's"} land`;
+    body = landText(ground);
+  } else if ((sel?.kind === 'hand' || sel?.kind === 'draft') && shown !== undefined) {
+    const def = card(shown);
     const cost = costOf(g.players[ME], def.id);
-    title = `${def.name} · ${cost} mana${cost < def.cost ? ` (was ${def.cost})` : ''} · ${def.type === 'unit' ? `${def.attack}/${def.health}` : TYPE_NAMES[def.type]}${def.secondFaction ? ` · ${colorNames(def)}` : ''}${def.signature ? ' · Signature' : ''}`;
+    title = `${def.name} · ${cost} mana${cost < def.cost ? ` (was ${def.cost})` : ''} · ${def.type === 'unit' ? `${def.attack}/${def.health}` : TYPE_NAMES[def.type]}${def.kind ? ` · ${KIND_NAMES[def.kind]}` : ''}${def.secondFaction ? ` · ${colorNames(def)}` : ''}${def.legendary ? ' · Legendary' : ''}${def.signature ? ' · Signature' : ''}`;
     body = cardText(def) || 'No abilities.';
-    if (!myMain()) action = '<span class="hint">Not now</span>';
+    if (sel.kind === 'draft') action = '<button class="play" data-act="take">Take</button>';
+    else if (!myMain()) action = '<span class="hint">Not now</span>';
     else if (!canPlay(g, sel.index)) {
       const why = cost > spendable(g.players[ME]) ? 'Not enough mana' : def.type === 'unit' || def.type === 'artifact' ? 'No room' : 'Nothing for it to do';
       action = `<span class="hint">${why}</span>`;
@@ -449,9 +569,10 @@ function renderDetail(targets: Target[]): string {
     const lines = g.log.filter((entry) => entry.player === ME || !entry.secret).slice(-LOG_LINES);
     const log = lines.map((entry) => `<span>${entry.player === ME ? 'You' : 'Opponent'} ${esc(entry.text)}.</span>`).join('');
     let prompt = '';
-    if (myBlock()) prompt = 'You are attacked. Tap your unit, then the attacker it blocks.';
+    if (myDraft()) prompt = g.draft?.kind === 'upgrade' ? `Upgrade for ${draftedUnitName(g.draft.unit)}: tap one to read it, then take one.` : 'Draft: tap a card to read it, then take one.';
+    else if (myBlock()) prompt = 'You are attacked. Tap your unit, then the attacker it blocks.';
     else if (myMain() && attackPick.size === 0 && g.players[ME].board.some((u) => canAttack(g, u))) prompt = 'Tap your units to pick attackers.';
-    return `<div class="detail"><div class="detail-text log">${log}${prompt ? `<span class="hint go">${prompt}</span>` : ''}</div></div>`;
+    return `<div class="detail"><div class="detail-text log">${log}${prompt ? `<span class="hint go">${prompt}</span>` : ''}</div><button class="quiet menu" data-act="menu">Menu</button></div>`;
   }
   return `<div class="detail"><div class="detail-text"><strong>${esc(title)}</strong><span>${esc(body)}</span></div>${action}</div>`;
 }
@@ -459,13 +580,28 @@ function renderDetail(targets: Target[]): string {
 function renderResult(): string {
   if (!game || game.winner === null) return '';
   const text = game.winner === 'draw' ? 'Draw' : game.winner === ME ? 'You win' : 'You lose';
-  reward ??= rewardMatch(game.winner === 'draw' ? 'draw' : game.winner === ME ? 'win' : 'loss');
-  return `<div class="result"><div><h1>${text}</h1><p class="gold">+${reward} gold</p><button class="play" data-act="again">Play again</button></div></div>`;
+  const goals = (reward?.goals ?? []).map((goal) => `<p class="hint go">Goal done: ${esc(goal.text)} · +${goal.gold}</p>`).join('');
+  return `<div class="result"><div><h1>${text}</h1><p class="gold">+${reward?.gold ?? 0} gold</p>${goals}<button class="play" data-act="again">Play again</button></div></div>`;
+}
+
+function renderMenu(): string {
+  if (!menuOpen || !game || game.winner !== null) return '';
+  // The opponent's secret plays are left out here too.
+  const lines = game.log
+    .filter((entry) => entry.player === ME || !entry.secret)
+    .map((entry) => `<span class="${entry.player === ME ? 'me' : ''}">${entry.player === ME ? 'You' : 'Opponent'} ${esc(entry.text)}.</span>`)
+    .reverse()
+    .join('');
+  const concede = confirmConcede
+    ? '<button class="danger" data-act="concede-yes">Give up? No gold or goals</button>'
+    : '<button class="quiet" data-act="concede">Concede</button>';
+  return `<div class="menu-sheet"><h2>${LEVEL_NAMES[level]} opponent · newest first</h2><div class="menu-log">${lines}</div>
+    <div class="builder-foot">${concede}<button class="play" data-act="menu">Back to the match</button></div></div>`;
 }
 
 function render(): void {
   if (!game) {
-    app.innerHTML = shopIsOpen() ? renderShop() : collectionIsOpen() ? renderCollection() : builderOpen() ? renderBuilder() : renderPicker();
+    app.innerHTML = backupIsOpen() ? renderBackup() : shopIsOpen() ? renderShop() : collectionIsOpen() ? renderCollection() : builderOpen() ? renderBuilder() : renderPicker();
     return;
   }
   if (game.phase === 'mulligan') {
@@ -476,13 +612,14 @@ function render(): void {
   const targets = currentTargets();
   app.innerHTML = `<div class="table">
     ${renderHero(AI, targets)}
-    ${renderArtifacts(AI)}
+    ${renderArtifacts(AI, targets)}
     ${renderBoard(AI, targets)}
     ${renderBoard(ME, targets)}
-    ${renderArtifacts(ME)}
+    ${renderArtifacts(ME, targets)}
     ${renderHero(ME, targets)}
     ${renderDetail(targets)}
     ${renderHand()}
+    ${renderMenu()}
     ${renderResult()}
   </div>`;
 }
@@ -490,6 +627,13 @@ function render(): void {
 // The builder's deck name is typed into a real field; it keeps the text without a redraw.
 app.addEventListener('input', (event) => {
   if (!game && event.target instanceof HTMLInputElement) builderInput(event.target);
+  if (!game && event.target instanceof HTMLTextAreaElement) backupInput(event.target);
 });
 
-render();
+keepStorage();
+const left = parseMatch(readStored(MATCH_KEY));
+if (left) {
+  game = left.state;
+  level = left.level;
+  enterMatch();
+} else render();

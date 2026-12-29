@@ -1,7 +1,8 @@
 // The rules. createGame builds a match, applyAction advances it, and the helpers say what a card,
 // artifact, attack or block may be aimed at. Deterministic for a given seed.
-import { card, deck, hero } from './content';
-import type { Action, Block, CardDef, DeckDef, Effect, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, Unit } from './types';
+import { colorsOf } from './colors';
+import { CARDS, UPGRADES, card, deck, hero, land, upgrade } from './content';
+import type { Action, Block, CardDef, DeckDef, Effect, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, TriggerEvent, Unit } from './types';
 
 export const MAX_MANA = 10;
 export const MAX_BOARD = 5;
@@ -10,6 +11,7 @@ export const MAX_ARTIFACTS = 3;
 export const MAX_HAND = 8;
 export const FIRST_PLAYER_HAND = 4;
 export const SECOND_PLAYER_HAND = 5;
+export const DRAFT_OPTIONS = 3;
 const LOG_KEPT = 60;
 
 export const other = (p: PlayerId): PlayerId => (p === 0 ? 1 : 0);
@@ -33,12 +35,14 @@ export function cloneState(state: GameState, keepLog = true): GameState {
     board: p.board.map((u) => ({ ...u, keywords: [...u.keywords] })),
     artifacts: p.artifacts.map((a) => ({ ...a })),
     played: { ...p.played },
+    tally: { ...p.tally },
   });
   return {
     ...state,
     players: [copy(state.players[0]), copy(state.players[1])],
     mulliganed: [state.mulliganed[0], state.mulliganed[1]],
     combat: state.combat ? { attackers: [...state.combat.attackers] } : null,
+    draft: state.draft ? { ...state.draft, options: [...state.draft.options] } : null,
     log: keepLog ? state.log.map((entry) => ({ ...entry })) : [],
   };
 }
@@ -79,6 +83,24 @@ function nextRandom(state: GameState): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
+/** Every card a player can own that this player's hero could have in a deck. */
+function cardsInColors(player: PlayerState): CardDef[] {
+  const colors = colorsOf(hero(player.heroId));
+  return Object.values(CARDS).filter((def) => !def.token && colorsOf(def).every((c) => colors.includes(c)));
+}
+
+/** What a draft may offer. A card that drafts is never offered, so drafts can't chain without end. */
+function draftPool(player: PlayerState, effect: Extract<Effect, { type: 'draft' }>): string[] {
+  return cardsInColors(player)
+    .filter(
+      (def) =>
+        def.effect?.type !== 'draft' &&
+        (!effect.cardType || def.type === effect.cardType) &&
+        (effect.maxCost === undefined || def.cost <= effect.maxCost),
+    )
+    .map((def) => def.id);
+}
+
 function shuffle(state: GameState, list: string[]): void {
   for (let i = list.length - 1; i > 0; i--) {
     const j = Math.floor(nextRandom(state) * (i + 1));
@@ -103,6 +125,7 @@ function newPlayer(deckOrId: string | DeckDef): PlayerState {
   }
   return {
     heroId: heroDef.id,
+    landId: land(deckDef.landId).id,
     health: heroDef.health,
     maxHealth: heroDef.health,
     mana: 0,
@@ -117,6 +140,7 @@ function newPlayer(deckOrId: string | DeckDef): PlayerState {
     passiveUsed: false,
     powerUsed: false,
     played: { unit: 0, spell: 0, trap: 0, artifact: 0 },
+    tally: { unit: 0, spell: 0, trap: 0, artifact: 0, uses: 0, sprung: 0 },
     discount: 0,
     fatigue: 0,
   };
@@ -134,6 +158,8 @@ export function createGame(deckIds: [string | DeckDef, string | DeckDef], seed: 
     phase: 'mulligan',
     mulliganed: [false, false],
     combat: null,
+    draft: null,
+    unitDied: false,
     attacked: false,
     winner: null,
     rng: seed | 0,
@@ -167,13 +193,30 @@ function drawCard(state: GameState, p: PlayerId): void {
     return;
   }
   player.hand.push(id);
+  fire(state, p, 'draw');
+}
+
+/** Lets this player's units that wait for `when` do what they do. `except` is a unit just played, which doesn't answer itself. */
+function fire(state: GameState, p: PlayerId, when: TriggerEvent, except?: Unit): void {
+  const player = state.players[p];
+  for (const unit of [...player.board]) {
+    const trigger = card(unit.cardId).trigger;
+    if (trigger?.when !== when || unit === except || unit.health <= 0 || !player.board.includes(unit)) continue;
+    resolveEffect(state, p, trigger.effect, undefined, unit);
+  }
 }
 
 function startTurn(state: GameState): void {
   const player = state.players[state.active];
-  player.maxMana = Math.min(MAX_MANA, player.maxMana + 1);
+  const ground = land(player.landId);
+  const landEffect =
+    ground.effect && Math.ceil(state.turn / 2) >= (ground.fromTurn ?? 1) && player.maxMana < MAX_MANA && nextRandom(state) * 100 < (ground.chance ?? 0)
+      ? ground.effect
+      : null;
+  if (!landEffect) player.maxMana = Math.min(MAX_MANA, player.maxMana + 1);
   player.mana = Math.max(0, player.maxMana - reserved(player));
   state.attacked = false;
+  state.unitDied = false;
   for (const side of state.players) {
     side.passiveUsed = false;
     const ability = hero(side.heroId).ability;
@@ -187,6 +230,11 @@ function startTurn(state: GameState): void {
   }
   for (const artifact of player.artifacts) artifact.used = false;
   drawCard(state, state.active);
+  if (landEffect) {
+    log(state, state.active, `used ${ground.name} instead of gaining mana`);
+    resolveEffect(state, state.active, landEffect, undefined);
+  }
+  fire(state, state.active, 'turnStart');
   settle(state);
 }
 
@@ -240,6 +288,33 @@ function changeUnit(unit: Unit, attack: number, health: number, keywords: Keywor
   for (const k of keywords) if (!unit.keywords.includes(k)) unit.keywords.push(k);
 }
 
+/** Turns a unit into a new one of this card, in the same place on the board. */
+function transformUnit(unit: Unit, def: CardDef): void {
+  unit.cardId = def.id;
+  unit.attack = def.attack ?? 0;
+  unit.health = unit.maxHealth = def.health ?? 1;
+  unit.tempAttack = 0;
+  unit.keywords = [...(def.keywords ?? [])];
+  unit.stunTurns = 0;
+  if (has(unit, 'haste')) unit.exhausted = false;
+}
+
+/** After a unit is played: the first of its owner's other units that evolves one this small does so. */
+function evolvePlayed(state: GameState, p: PlayerId, unit: Unit): void {
+  const player = state.players[p];
+  if (!player.board.includes(unit) || unit.health <= 0) return;
+  for (const source of player.board) {
+    const rule = card(source.cardId).evolves;
+    if (!rule || source === unit || source.health <= 0 || unit.health > rule.maxHealth) continue;
+    const pool = cardsInColors(player).filter((def) => def.kind === rule.kind);
+    const into = pool[Math.floor(nextRandom(state) * pool.length)];
+    if (!into) return;
+    log(state, p, `had ${card(unit.cardId).name} transform into ${into.name}`);
+    transformUnit(unit, into);
+    return;
+  }
+}
+
 function stunUnit(state: GameState, unit: Unit, owner: PlayerId): void {
   // Lasts to the end of the owner's next turn: one turn-end away, or two if it is their turn now.
   unit.stunTurns = Math.max(unit.stunTurns, owner === state.active ? 2 : 1);
@@ -254,6 +329,7 @@ function springTrap(state: GameState, owner: PlayerId, when: TrapRule['when']): 
   const index = trapIndex(player, when);
   if (index < 0) return null;
   const def = card(player.traps.splice(index, 1)[0]!);
+  player.tally.sprung += 1;
   log(state, owner, `sprang ${def.name}`);
   const passive = hero(player.heroId).ability;
   if (passive.kind === 'trapDraw') for (let i = 0; i < passive.amount; i++) drawCard(state, owner);
@@ -295,6 +371,7 @@ function settle(state: GameState): void {
           continue;
         }
         player.board = player.board.filter((u) => u !== unit);
+        state.unitDied = true;
         if (!def.token) player.graveyard.push(def.id);
         log(state, p, `lost ${def.name}`);
         if (def.finale) resolveEffect(state, p, def.finale, undefined, unit);
@@ -316,6 +393,7 @@ function settle(state: GameState): void {
   if (state.winner !== null) {
     state.phase = 'main';
     state.combat = null;
+    state.draft = null;
   }
 }
 
@@ -333,7 +411,10 @@ export function effectTargets(state: GameState, p: PlayerId, effect: Effect | un
         (!effect.flying || has(u, 'flying')),
     );
   }
+  if (effect.type === 'steal') theirs = theirs.filter((u) => unitAttack(u) <= effect.maxAttack);
   switch (effect.target) {
+    case 'enemyArtifact':
+      return state.players[enemy].artifacts.map((a) => ({ kind: 'artifact', uid: a.uid }));
     case 'enemy':
       return [{ kind: 'hero', player: enemy }, ...asTargets(theirs)];
     case 'enemyUnit':
@@ -344,7 +425,7 @@ export function effectTargets(state: GameState, p: PlayerId, effect: Effect | un
 }
 
 export const sameTarget = (a: Target, b: Target): boolean =>
-  a.kind === 'hero' ? b.kind === 'hero' && a.player === b.player : b.kind === 'unit' && a.uid === b.uid;
+  a.kind === 'hero' ? b.kind === 'hero' && a.player === b.player : b.kind === a.kind && a.uid === b.uid;
 
 /** Where the cheapest unit sits in the player's hand (the first of equals), or -1 with no unit in hand. */
 function cheapestUnitInHand(player: PlayerState): number {
@@ -364,11 +445,15 @@ function spellUseful(state: GameState, p: PlayerId, effect: Effect | undefined):
   const targets = effectTargets(state, p, effect);
   if (targets !== null && targets.length === 0) return false;
   if (effect?.type === 'fight') return player.board.length > 0;
-  if (effect?.type === 'summon') return player.board.length < MAX_BOARD;
+  if (effect?.type === 'summon' || effect?.type === 'copyUnit' || effect?.type === 'steal') return player.board.length < MAX_BOARD;
   if (effect?.type === 'raise') return player.graveyard.length > 0 && player.board.length < MAX_BOARD;
   if (effect?.type === 'discard') return cheapestUnitInHand(player) >= 0;
   return true;
 }
+
+/** The same for an artifact or a power, which frees no place in hand for a drafted card as a played card does. */
+const usefulFromPlay = (state: GameState, effect: Effect | undefined): boolean =>
+  !(effect?.type === 'draft' && handFull(state.players[state.active])) && spellUseful(state, state.active, effect);
 
 /** Whether the active player can play (or, for a trap, set) this card from hand right now. */
 export function canPlay(state: GameState, handIndex: number): boolean {
@@ -397,7 +482,7 @@ export function canActivate(state: GameState, uid: number): boolean {
   if (!inMain(state)) return false;
   const artifact = state.players[state.active].artifacts.find((a) => a.uid === uid);
   if (!artifact || artifact.used || artifact.charges <= 0) return false;
-  return spellUseful(state, state.active, card(artifact.cardId).effect);
+  return usefulFromPlay(state, card(artifact.cardId).effect);
 }
 
 export function activateTargets(state: GameState, uid: number): Target[] {
@@ -412,7 +497,7 @@ export function canUsePower(state: GameState): boolean {
   const player = state.players[state.active];
   const ability = hero(player.heroId).ability;
   if (ability.kind !== 'power' || player.powerUsed || ability.cost > spendable(player)) return false;
-  return spellUseful(state, state.active, ability.effect);
+  return usefulFromPlay(state, ability.effect);
 }
 
 export function powerTargets(state: GameState): Target[] {
@@ -451,6 +536,18 @@ export function blockersFor(state: GameState, attackerUid: number): Unit[] {
 const strongest = (units: Unit[]): Unit | undefined =>
   units.reduce<Unit | undefined>((best, u) => (!best || unitAttack(u) >= unitAttack(best) ? u : best), undefined);
 
+/** Stops the match for the player to pick one of three upgrades in their hero's colors for this unit. */
+function draftUpgrade(state: GameState, p: PlayerId, unit: Unit): void {
+  const colors = colorsOf(hero(state.players[p].heroId));
+  const pool = Object.values(UPGRADES)
+    .filter((def) => colors.includes(def.faction))
+    .map((def) => def.id);
+  shuffle(state, pool);
+  if (pool.length === 0) return;
+  state.draft = { kind: 'upgrade', options: pool.slice(0, DRAFT_OPTIONS), unit: unit.uid };
+  state.phase = 'draft';
+}
+
 /** `self` is the unit whose Debut, Attack or Finale this is, when there is one. */
 function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Target | undefined, self?: Unit): void {
   const player = state.players[p];
@@ -482,7 +579,7 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
       if (self && player.board.includes(self)) changeUnit(self, effect.attack, effect.health);
       return;
     case 'buffAll':
-      for (const unit of player.board) if (unit !== self) changeUnit(unit, effect.attack, effect.health);
+      for (const unit of player.board) if (unit !== self) changeUnit(unit, effect.attack, effect.health, effect.keywords);
       return;
     case 'rally':
       for (const unit of player.board) unit.tempAttack += effect.attack;
@@ -546,6 +643,58 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
       log(state, p, `raised ${card(id).name} from the graveyard`);
       return;
     }
+    case 'draft': {
+      const pool = draftPool(player, effect);
+      shuffle(state, pool);
+      if (pool.length === 0) return;
+      state.draft = { kind: 'card', options: pool.slice(0, DRAFT_OPTIONS) };
+      state.phase = 'draft';
+      return;
+    }
+    case 'upgrade':
+      if (targetUnit) draftUpgrade(state, p, targetUnit.unit);
+      return;
+    case 'upgradeSelf':
+      if (self && player.board.includes(self)) draftUpgrade(state, p, self);
+      return;
+    case 'breakArtifact': {
+      if (target?.kind !== 'artifact') return;
+      const broken = foeSide.artifacts.find((a) => a.uid === target.uid);
+      if (!broken) return;
+      broken.charges = effect.charges === undefined ? 0 : Math.max(0, broken.charges - effect.charges);
+      foeSide.artifacts = foeSide.artifacts.filter((a) => a.charges > 0);
+      if (broken.charges === 0) log(state, foe, `lost ${card(broken.cardId).name}`);
+      return;
+    }
+    case 'destroyAll':
+      for (const unit of [...player.board, ...foeSide.board]) if (unitAttack(unit) >= effect.minAttack) unit.health = 0;
+      return;
+    case 'changeAll':
+      for (const unit of [...player.board, ...foeSide.board]) changeUnit(unit, effect.attack, effect.health);
+      return;
+    case 'copyUnit':
+      if (targetUnit) summon(state, p, targetUnit.unit.cardId);
+      return;
+    case 'steal': {
+      if (!targetUnit || player.board.length >= MAX_BOARD) return;
+      const from = state.players[targetUnit.owner];
+      from.board = from.board.filter((u) => u !== targetUnit.unit);
+      targetUnit.unit.exhausted = !has(targetUnit.unit, 'haste');
+      player.board.push(targetUnit.unit);
+      return;
+    }
+    case 'addRandom': {
+      const pool = cardsInColors(player).filter((def) => def.kind === effect.kind);
+      const def = pool[Math.floor(nextRandom(state) * pool.length)];
+      if (def && !handFull(player)) player.hand.push(def.id);
+      return;
+    }
+    case 'ifUnitDied':
+      if (state.unitDied) resolveEffect(state, p, effect.then, undefined, self);
+      return;
+    case 'transform':
+      if (targetUnit) transformUnit(targetUnit.unit, card(effect.cardId));
+      return;
     case 'sacrifice':
       if (!targetUnit) return;
       targetUnit.unit.health = 0;
@@ -575,6 +724,10 @@ function checkTarget(allowed: Target[] | null, target: Target | undefined, what:
 function targetName(state: GameState, target: Target | undefined): string {
   if (!target) return '';
   if (target.kind === 'hero') return ` on ${hero(state.players[target.player].heroId).name}`;
+  if (target.kind === 'artifact') {
+    const artifact = state.players.flatMap((side) => side.artifacts).find((a) => a.uid === target.uid);
+    return artifact ? ` on ${card(artifact.cardId).name}` : '';
+  }
   const found = findUnit(state, target.uid);
   return found ? ` on ${card(found.unit.cardId).name}` : '';
 }
@@ -672,6 +825,27 @@ export function applyAction(state: GameState, action: Action): GameState {
     return state;
   }
 
+  if (action.type === 'draft') {
+    const draft = state.phase === 'draft' ? state.draft : null;
+    const id = draft?.options[action.index];
+    if (!draft || id === undefined) throw new Error('No such choice to draft');
+    state.draft = null;
+    state.phase = 'main';
+    if (draft.kind === 'upgrade') {
+      const def = upgrade(id);
+      // The unit may be gone by now: a trap can spring on it as it is played.
+      const found = findUnit(state, draft.unit);
+      if (!found) return state;
+      changeUnit(found.unit, def.attack, def.health, def.keywords);
+      log(state, state.active, `gave ${card(found.unit.cardId).name} ${def.name}`);
+      return state;
+    }
+    state.players[state.active].hand.push(id);
+    // The opponent sees that a card was drafted, not which.
+    log(state, state.active, 'drafted a card');
+    return state;
+  }
+
   if (state.phase !== 'main') throw new Error('That cannot be done now');
   const p = state.active;
   const player = state.players[p];
@@ -689,6 +863,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       player.hand.splice(action.handIndex, 1);
       if (def.type !== 'trap') player.discount = 0;
       player.played[def.type] += 1;
+      player.tally[def.type] += 1;
       const comboPayoff = (): void => {
         const passive = hero(player.heroId).ability;
         if (combo && passive.kind === 'combo' && passive.effect) resolveEffect(state, p, passive.effect, undefined);
@@ -703,11 +878,13 @@ export function applyAction(state: GameState, action: Action): GameState {
         if (passive.kind === 'bigUnitBuff' && def.cost >= passive.minCost) changeUnit(unit, passive.attack, passive.health);
         if (def.effect) resolveEffect(state, p, def.effect, target, unit);
         if (def.extra) resolveEffect(state, p, def.extra, undefined, unit);
+        evolvePlayed(state, p, unit);
         if (player.board.includes(unit) && unit.health > 0 && trapIndex(foeSide, 'enemyUnit') >= 0) {
           const rule = springTrap(state, foe, 'enemyUnit');
           if (rule?.do === 'stun') stunUnit(state, unit, p);
           if (rule?.do === 'weaken') changeUnit(unit, rule.attack, rule.health);
         }
+        fire(state, p, 'unit', unit);
         break;
       }
 
@@ -726,6 +903,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       } else {
         if (def.effect) resolveEffect(state, p, def.effect, target);
         if (def.extra) resolveEffect(state, p, def.extra, undefined);
+        fire(state, p, 'spell');
       }
       break;
     }
@@ -748,6 +926,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       log(state, p, `used ${def.name}${targetName(state, target)}`);
       artifact.charges -= 1;
       artifact.used = true;
+      player.tally.uses += 1;
       if (def.effect) resolveEffect(state, p, def.effect, target);
       if (def.extra) resolveEffect(state, p, def.extra, undefined);
       player.artifacts = player.artifacts.filter((a) => a.charges > 0);
@@ -805,6 +984,9 @@ export function applyAction(state: GameState, action: Action): GameState {
     }
 
     case 'end': {
+      fire(state, p, 'turnEnd');
+      settle(state);
+      if (state.winner !== null) return state;
       const passive = hero(player.heroId).ability;
       if (passive.kind === 'attackBurn' && state.attacked) foeSide.health -= passive.amount;
       for (const unit of player.board) {
@@ -828,9 +1010,10 @@ export function applyAction(state: GameState, action: Action): GameState {
 
 /**
  * The active player's main-phase choices other than attacking and disarming: cards, artifacts,
- * and "end turn" last. Empty outside the main phase.
+ * and "end turn" last. While drafting, the cards to pick from. Empty in the other phases.
  */
 export function legalActions(state: GameState): Action[] {
+  if (state.phase === 'draft' && state.draft) return state.draft.options.map((_, index) => ({ type: 'draft', index }));
   if (!inMain(state)) return [];
   const actions: Action[] = [];
   const player = state.players[state.active];

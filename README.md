@@ -14,9 +14,9 @@ Needs Node 22.
 
 ## Layout
 
-- `content/` — cards, heroes and decks as JSON. Card rules text is built from this data, never written by hand.
+- `content/` — cards, heroes, decks, lands and upgrades as JSON. Card rules text is built from this data, never written by hand.
 - `src/game/` — the rules engine and the AI. No DOM in here: it takes actions and returns state, and is deterministic for a seed, so it can run on a server later.
-- `src/ui/` — the browser UI, redrawn from the game state after every action: the match (`main.ts`), the deck builder (`builder.ts`), the collection screen (`collection.ts`), and the profile and card pack shop (`profile.ts`). The builder and the collection share one card list with its color filter and sorts (`card-list.ts`).
+- `src/ui/` — the browser UI, redrawn from the game state after every action: the match (`main.ts`), the deck builder (`builder.ts`), the collection screen (`collection.ts`), the profile, goals and card pack shop (`profile.ts`), the backup screen (`backup.ts`), and what each action looks like (`fx.ts`). The builder and the collection share one card list with its color filter and sorts (`card-list.ts`).
 - `scripts/` — the balance check and the match trace.
 
 ## Collection, packs and deck building
@@ -24,6 +24,12 @@ Needs Node 22.
 A player owns cards and gold, kept in the browser's local storage. Every match pays gold, more for a win. Gold buys card packs; it can't be bought with money. A pack's cards are rolled by rarity, and a card the player already has both copies of turns into gold only once every card of that rarity is complete.
 
 The ready-made decks can always be played. The deck builder makes decks from owned cards: pick a hero, then add cards up to the copies owned. It opens on the owned cards, with tabs for the deck and for cards not yet owned, a color filter for two-color heroes, and sorts by cost, power and rarity. The collection screen lists every card there is, owned or not, with the same sorts and a filter for all five colors.
+
+**Daily goals.** Three small tasks a day that pay gold (`src/game/goals.ts`).
+
+**Difficulty.** Easy, Normal or Hard, picked on the first screen. A harder opponent pays more gold for a win.
+
+**Saving.** Everything is kept in the browser: the collection, decks, goals, and the match in progress, which picks up where it was left. The Backup screen turns the collection and decks into a code to keep, or to paste on another device. There is no account or server.
 
 The rules for all of this are in `src/game/collection.ts` and `src/game/saved-decks.ts`; the reasons are in [docs/design.md](docs/design.md).
 
@@ -58,11 +64,23 @@ The rules for all of this are in `src/game/collection.ts` and `src/game/saved-de
 
 **Two colors.** A hero or a card can have a second color. A two-color hero's deck may hold cards of either color. A two-color card needs a hero that has both of its colors.
 
+**Lands.** A deck brings one land. The plain one does nothing. A color's land, from its turn on, has a chance each turn to do something instead of giving that turn's new mana, until mana is full.
+
+**Triggers.** Some units do something by themselves while in play: after you play a spell or another unit, after you draw a card, or at the start or end of your turn.
+
+**Upgrades.** Lasting bonuses for one unit. You pick one of three.
+
+**Legendary.** One copy in a deck.
+
 **Hero abilities.** One of three kinds. A passive is always on. An opening happens once, after both opening hands are settled and before the first turn. A power is used by tapping the hero's ability on your turn: it costs mana, may take a target, and can be used once a turn (or once a game). A power is not a card, so it can't be countered and doesn't count as a card played.
 
 **Cost changes.** A card can cost less than its printed number: a hero passive can make every second spell or artifact of a turn cheaper, and some cards make the next card you play this turn cheaper. The hand shows the real cost. A trap always keeps its cost, because it holds that mana while it is set.
 
-**Other effects.** Attack triggers (each time the unit attacks), fight (two units deal damage to each other outside combat), sacrifice (destroy your own unit for a payoff), raise (return the strongest unit from your graveyard), destroy with a condition (attack at most or at least a number), and drain (damage the enemy hero and heal yours).
+**Draft.** Pick one of three random cards in your hero's colors to add to your hand. The card says what it may offer (a spell, or a card up to a cost). The opponent sees that you drafted, not what.
+
+**Transform.** The unit becomes a different unit and loses everything it had. Its Finale and the new unit's Debut don't happen. Some units transform others as you play them: Wildheart Matriarch turns small units you play into random Beasts.
+
+**Other effects.** Breaking artifacts, sweeps that hit both sides, copying a unit, taking control of an enemy unit, Attack triggers (each time the unit attacks), fight (two units deal damage to each other outside combat), sacrifice (destroy your own unit for a payoff), raise (return the strongest unit from your graveyard), destroy with a condition (attack at most or at least a number), and drain (damage the enemy hero and heal yours).
 
 ## Colors
 
@@ -70,4 +88,4 @@ Each color has a plan, mechanics it owns, mechanics it shares with one other col
 
 ## Where the rules come from
 
-The combat loop, traps, artifacts, keywords and hero passives follow what fan guides say about Magic Spellslingers. One thing is our own reading: traps holding their mana every turn (the guides only say the mana is "reserved"). Not built: draft (pick one of three cards), effects that change a card's cost, random effects, and traps that spring when the opponent targets your unit. Card and hero names and designs are original.
+The combat loop, traps, artifacts, keywords and hero passives follow what fan guides say about Magic Spellslingers. One thing is our own reading: traps holding their mana every turn (the guides only say the mana is "reserved"). Not built: damage split at random, cards that level up, missions, and traps that spring when the opponent targets your unit. Card and hero names and designs are original.

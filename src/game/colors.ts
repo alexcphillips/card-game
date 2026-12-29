@@ -1,6 +1,6 @@
 // The color rules: which color may use which mechanic. A test holds every card to this table, so a
 // card that breaks its color fails the run. The reasons are in docs/design.md.
-import type { CardDef, Effect, Faction, HeroDef, TrapRule } from './types';
+import type { CardDef, Effect, Faction, HeroDef, LandDef, TrapRule } from './types';
 
 export type Mechanic =
   // keywords
@@ -42,7 +42,15 @@ export type Mechanic =
   | 'graveyard'
   | 'sacrifice'
   | 'discard'
-  | 'discount';
+  | 'discount'
+  | 'draft'
+  | 'hex'
+  | 'evolve'
+  | 'shatter'
+  | 'upgrade'
+  | 'sweep'
+  | 'copy'
+  | 'steal';
 
 /** The colors allowed each mechanic, the owner first. An empty list means no color has it yet. */
 export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
@@ -85,6 +93,14 @@ export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
   sacrifice: ['black'],
   discard: ['black', 'red'],
   discount: ['blue'],
+  draft: ['blue'],
+  hex: ['blue'],
+  evolve: ['green'],
+  shatter: ['green', 'red'],
+  upgrade: ['green', 'white'],
+  sweep: ['white', 'black'],
+  copy: ['blue'],
+  steal: ['black'],
 };
 
 /** The most a unit of each color may cost: how late each color's plan runs. */
@@ -127,7 +143,10 @@ function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
     case 'buffSelf':
       return [effect.health > 0 ? 'grow' : 'growAttack'];
     case 'buffAll':
-      return [effect.health > 0 ? 'teamBuff' : 'teamAttack'];
+      return [
+        effect.health > 0 || effect.keywords?.length ? 'teamBuff' : 'teamAttack',
+        ...(effect.keywords ?? []).map((k) => KEYWORD_MECHANIC[k]),
+      ];
     case 'rally':
       return ['teamAttack'];
     case 'gainMaxMana':
@@ -159,6 +178,27 @@ function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
       return ['discard', ...effectMechanics(effect.then, true)];
     case 'discountNext':
       return ['discount'];
+    case 'draft':
+      return ['draft'];
+    case 'transform':
+      return ['hex'];
+    case 'breakArtifact':
+      return ['shatter'];
+    case 'upgrade':
+    case 'upgradeSelf':
+      return ['upgrade'];
+    case 'destroyAll':
+      return ['sweep', 'destroyBig'];
+    case 'changeAll':
+      return ['sweep', effect.health < 0 ? 'wither' : 'weaken'];
+    case 'copyUnit':
+      return ['copy'];
+    case 'steal':
+      return ['steal'];
+    case 'addRandom':
+      return ['evolve'];
+    case 'ifUnitDied':
+      return effectMechanics(effect.then, true);
   }
 }
 
@@ -199,6 +239,8 @@ export function mechanicsOf(def: CardDef): Mechanic[] {
   const found: Mechanic[] = (def.keywords ?? []).map((k) => KEYWORD_MECHANIC[k]);
   for (const effect of [def.effect, def.extra, def.onAttack]) if (effect) found.push(...effectMechanics(effect, false));
   if (def.finale) found.push(...effectMechanics(def.finale, true));
+  if (def.trigger) found.push(...effectMechanics(def.trigger.effect, false));
+  if (def.evolves) found.push('evolve');
   if (def.trap) found.push(...trapMechanics(def.trap));
   return [...new Set(found)];
 }
@@ -223,6 +265,19 @@ export function colorBreaks(def: CardDef): Mechanic[] {
 export const DECK_SIZE = 30;
 export const MAX_COPIES = 2;
 
+/** How many copies of this card a deck may hold, and so how many a player has a use for. */
+export const copyLimit = (def: CardDef): number => (def.legendary ? 1 : MAX_COPIES);
+
+/** Whether a deck of this hero may bring the land: one of the hero's colors, or of none. */
+export const landFits = (heroDef: HeroDef, def: LandDef): boolean => !def.faction || colorsOf(heroDef).includes(def.faction);
+
+/** The mechanics a land uses that its color is not allowed. */
+export const landBreaks = (def: LandDef): Mechanic[] =>
+  def.effect && def.faction ? effectMechanics(def.effect, false).filter((m) => !allowed(m, [def.faction!])) : [];
+
+/** Which mechanic each keyword is, for checks on things that give one. */
+export const keywordAllowed = (keyword: NonNullable<CardDef['keywords']>[number], color: Faction): boolean => allowed(KEYWORD_MECHANIC[keyword], [color]);
+
 /** What is wrong with a deck for its hero, in words; empty when it is legal. */
 export function deckBreaks(
   heroDef: HeroDef,
@@ -242,7 +297,7 @@ export function deckBreaks(
       const partly = missing.length < colorsOf(def).length;
       breaks.push(partly ? `${def.id} needs a hero that is also ${missing.join(' and ')}` : `${def.id} is not ${heroColors.join(' or ')}`);
     }
-    if (entry.count > MAX_COPIES) breaks.push(`${def.id} has ${entry.count} copies, over ${MAX_COPIES}`);
+    if (entry.count > copyLimit(def)) breaks.push(`${def.id} has ${entry.count} copies, over ${copyLimit(def)}`);
   }
   return breaks;
 }

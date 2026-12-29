@@ -1,6 +1,6 @@
 // The collection screen: every card there is, owned or not, to browse.
 import { RARITIES, RARITY_NAMES, collectible, collectionProgress, ownedCount } from '../game/collection';
-import { MAX_COPIES } from '../game/colors';
+import { copyLimit } from '../game/colors';
 import type { Faction } from '../game/types';
 import { arrange, listTap, newListView, renderCardRow, renderListControls } from './card-list';
 import type { ListView } from './card-list';
@@ -38,7 +38,7 @@ export function renderCollection(): string {
   const rows = shown
     .map((def) => {
       const have = ownedCount(profile, def.id);
-      const side = `<span class="pack-note">${have > 0 ? `Own ${have} of ${MAX_COPIES}` : 'Not owned'}</span>`;
+      const side = `<span class="pack-note">${have > 0 ? `Own ${have} of ${copyLimit(def)}` : 'Not owned'}</span>`;
       return renderCardRow(def, view, side, have > 0 ? '' : 'unowned');
     })
     .join('');

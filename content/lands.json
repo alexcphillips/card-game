@@ -1,0 +1,8 @@
+[
+  { "id": "open-ground", "name": "Open Ground" },
+  { "id": "smoking-ridge", "name": "Smoking Ridge", "faction": "red", "fromTurn": 4, "chance": 30, "effect": {"type": "damageHero", "amount": 2} },
+  { "id": "deep-grove", "name": "Deep Grove", "faction": "green", "fromTurn": 5, "chance": 30, "effect": {"type": "addRandom", "kind": "beast"} },
+  { "id": "still-harbor", "name": "Still Harbor", "faction": "blue", "fromTurn": 5, "chance": 30, "effect": {"type": "draw", "amount": 1} },
+  { "id": "muster-field", "name": "Muster Field", "faction": "white", "fromTurn": 4, "chance": 30, "effect": {"type": "summon", "cardId": "recruit", "count": 1} },
+  { "id": "old-barrows", "name": "Old Barrows", "faction": "black", "fromTurn": 4, "chance": 30, "effect": {"type": "drain", "amount": 2} }
+]

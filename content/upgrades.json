@@ -1,0 +1,12 @@
+[
+  { "id": "long-claws", "name": "Long Claws", "faction": "green", "attack": 2, "health": 1 },
+  { "id": "thick-hide", "name": "Thick Hide", "faction": "green", "attack": 0, "health": 3 },
+  { "id": "bark-plate", "name": "Bark Plate", "faction": "green", "attack": 1, "health": 0, "keywords": ["armor"] },
+  { "id": "heavy-tread", "name": "Heavy Tread", "faction": "green", "attack": 1, "health": 1, "keywords": ["trample"] },
+  { "id": "high-perch", "name": "High Perch", "faction": "green", "attack": 1, "health": 2, "keywords": ["reach"] },
+  { "id": "honed-blade", "name": "Honed Blade", "faction": "white", "attack": 2, "health": 1 },
+  { "id": "sworn-shield", "name": "Sworn Shield", "faction": "white", "attack": 0, "health": 1, "keywords": ["armor"] },
+  { "id": "winged-harness", "name": "Winged Harness", "faction": "white", "attack": 0, "health": 1, "keywords": ["flying"] },
+  { "id": "field-rations", "name": "Field Rations", "faction": "white", "attack": 1, "health": 2 },
+  { "id": "tower-shield", "name": "Tower Shield", "faction": "white", "attack": 0, "health": 3 }
+]

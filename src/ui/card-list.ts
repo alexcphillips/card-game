@@ -2,7 +2,7 @@
 // show their cards this way, so the rows and controls live here once.
 import { RARITIES, RARITY_NAMES } from '../game/collection';
 import { colorsOf } from '../game/colors';
-import { TYPE_NAMES, cardText } from '../game/content';
+import { KIND_NAMES, TYPE_NAMES, cardText } from '../game/content';
 import type { CardDef, Faction } from '../game/types';
 import { colorClasses, esc, shortText } from './common';
 
@@ -64,7 +64,7 @@ export function renderCardRow(def: CardDef, view: ListView, side: string, classe
   return `<div class="pool-row ${colorClasses(def)} rarity-${def.rarity} ${classes}">
     <button class="pool-card" data-act="list-open" data-card="${def.id}">
       <span class="cost">${def.cost}</span>
-      <span class="pool-name">${esc(def.name)} <small>${stats} · ${RARITY_NAMES[def.rarity ?? 'common']}${def.signature ? ' · Signature' : ''}</small></span>
+      <span class="pool-name">${esc(def.name)} <small>${stats}${def.kind ? ` · ${KIND_NAMES[def.kind]}` : ''} · ${RARITY_NAMES[def.rarity ?? 'common']}${def.legendary ? ' · Legendary' : ''}${def.signature ? ' · Signature' : ''}</small></span>
       <span class="pool-text ${open ? 'open' : ''}">${esc(text)}</span>
     </button>
     ${side}

@@ -878,3 +878,115 @@ button {
 .pool-row.unowned {
   opacity: 0.55;
 }
+
+/* Goals, difficulty, backup, lands and the match menu */
+.goals { display: flex; flex-direction: column; gap: 6px; }
+.goal {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.goal span { flex: 1; }
+.goal small { color: var(--dim); }
+.goal i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--gold); }
+.goal.done span { color: var(--dim); }
+.picker > .hint { margin: 0; }
+.code {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: 2px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  /* 16px keeps iOS from zooming the page when the field is tapped. */
+  font: 16px/1.3 ui-monospace, monospace;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.relic.land { border-radius: 6px; border-style: dashed; }
+.relic.target { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); color: var(--text); }
+.card-name.upgrade-name { padding-left: 0; }
+.menu { flex: none; font-size: 13px; color: var(--dim); }
+.menu-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.menu-sheet h2 { margin: 0; padding: 14px 12px 8px; font-size: 15px; }
+.menu-log { flex: 1; overflow-y: auto; padding: 0 12px; display: flex; flex-direction: column; gap: 6px; color: var(--dim); }
+.menu-log .me { color: var(--text); }
+
+/* Match feedback, drawn over everything and never in the way of a tap */
+.fx { position: fixed; inset: 0; z-index: 10; pointer-events: none; overflow: hidden; }
+.fx > * { position: absolute; }
+.fx-float {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  animation: fx-rise 1.1s ease-out forwards;
+}
+.fx-float b { font-size: 15px; font-weight: 800; text-shadow: 0 0 3px #000, 0 1px 3px #000, 0 0 8px #000; }
+.fx-float .hurt { font-size: 26px; color: #ff6b5e; }
+.fx-float .heal { font-size: 22px; color: #6fe08a; }
+.fx-float .power { color: #ffe08a; }
+.fx-ghost { animation: fx-fade 0.6s ease-in forwards; }
+.fx-ghost > * { width: 100%; height: 100%; max-width: none; }
+.fx-banner {
+  top: 34%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(10, 12, 16, 0.92);
+  font-weight: 700;
+  transform: translate(-50%, -50%);
+  animation: fx-banner 1.3s ease-out forwards;
+}
+.fx-banner .card { width: 118px; height: 150px; }
+.fx-banner .card-name { font-size: 14px; }
+.fx-banner .card-text { font-size: 12px; }
+.fx-turn {
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 20px;
+  border-radius: 20px;
+  background: rgba(10, 12, 16, 0.85);
+  font-size: 18px;
+  transform: translate(-50%, -50%);
+  animation: fx-banner 1.1s ease-out forwards;
+}
+.fx-turn small { font-size: 12px; color: var(--gold); }
+.fx-hit { animation: fx-shake 0.35s; }
+.fx-enter { animation: fx-enter 0.3s ease-out; }
+.fx-lunge-up { animation: fx-lunge-up 0.4s ease-out; }
+.fx-lunge-down { animation: fx-lunge-down 0.4s ease-out; }
+@keyframes fx-rise { 0% { opacity: 0; margin-top: 8px; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -40px; } }
+@keyframes fx-fade { to { opacity: 0; scale: 0.8; } }
+@keyframes fx-banner { 0% { opacity: 0; scale: 0.9; } 12% { opacity: 1; scale: 1; } 82% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes fx-shake { 20% { translate: -4px 0; } 45% { translate: 4px 0; } 70% { translate: -3px 0; } 100% { translate: 0 0; } }
+@keyframes fx-enter { from { opacity: 0; scale: 1.25; } }
+@keyframes fx-lunge-up { 40% { translate: 0 -34px; } }
+@keyframes fx-lunge-down { 40% { translate: 0 34px; } }
+@keyframes fx-plain { 0% { opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .fx-hit, .fx-enter, .fx-lunge-up, .fx-lunge-down { animation: none; }
+  .fx-float, .fx-banner, .fx-turn { animation-name: fx-plain; }
+}

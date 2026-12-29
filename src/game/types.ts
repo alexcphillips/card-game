@@ -30,8 +30,8 @@ export type Effect =
   | { type: 'weakenUnits'; attack: number }
   /** A lasting change to the unit whose Debut or Attack this is. */
   | { type: 'buffSelf'; attack: number; health: number }
-  /** Permanent buff to every other unit the player has on the board. */
-  | { type: 'buffAll'; attack: number; health: number }
+  /** A lasting change to every other unit the player has on the board: stats and keywords. */
+  | { type: 'buffAll'; attack: number; health: number; keywords?: Keyword[] }
   /** Attack bonus to every unit the player has, gone at the end of the turn. */
   | { type: 'rally'; attack: number }
   | { type: 'gainMaxMana'; amount: number }
@@ -58,7 +58,62 @@ export type Effect =
   /** Puts the cheapest unit in your hand into your graveyard, then does something. `then` never takes a target. */
   | { type: 'discard'; then: Effect }
   /** The next card you play this turn costs less. Traps keep their cost. */
-  | { type: 'discountNext'; amount: number };
+  | { type: 'discountNext'; amount: number }
+  /**
+   * Offers three random cards of the hero's colors; the player adds one to their hand. The match waits
+   * for the pick, so only a card's or a power's main effect may draft: those happen in the player's own main phase.
+   */
+  | { type: 'draft'; cardType?: CardType; maxCost?: number }
+  /** The unit becomes a new unit of this card, losing everything it had. No Finale and no Debut happens. */
+  | { type: 'transform'; cardId: string; target: 'enemyUnit' }
+  /** Takes charges off an enemy artifact, or destroys it when `charges` is left out. */
+  | { type: 'breakArtifact'; charges?: number; target: 'enemyArtifact' }
+  /** Offers three upgrades of the hero's colors; the unit gets the one picked. Waits for the pick, as a draft does. */
+  | { type: 'upgrade'; target: 'friendlyUnit' }
+  /** The same for the unit whose Debut this is. */
+  | { type: 'upgradeSelf' }
+  /** Destroys every unit on both sides with at least this much attack. */
+  | { type: 'destroyAll'; minAttack: number }
+  /** A lasting change to every unit on both sides. */
+  | { type: 'changeAll'; attack: number; health: number }
+  /** Summons a fresh copy of the unit's card beside it. */
+  | { type: 'copyUnit'; target: 'friendlyUnit' }
+  /** Takes control of an enemy unit with at most this much attack. */
+  | { type: 'steal'; maxAttack: number; target: 'enemyUnit' }
+  /** Adds a random unit of the kind, in the hero's colors, to your hand. */
+  | { type: 'addRandom'; kind: UnitKind }
+  /** Does something only if a unit of either side has died this turn. `then` never takes a target. */
+  | { type: 'ifUnitDied'; then: Effect };
+
+/**
+ * When a unit in play does something by itself. spell and unit: after its owner plays one (another unit, not
+ * itself). draw: after its owner draws a card. turnStart and turnEnd: in its owner's turn.
+ */
+export type TriggerEvent = 'spell' | 'unit' | 'draw' | 'turnStart' | 'turnEnd';
+
+/** A small lasting bonus a unit can be given. */
+export interface UpgradeDef {
+  id: string;
+  name: string;
+  faction: Faction;
+  attack: number;
+  health: number;
+  keywords?: Keyword[];
+}
+
+/**
+ * The one land a deck brings. From the owner's turn `fromTurn` on, each turn has a `chance` (out of 100) of
+ * the effect happening instead of that turn's new mana, until their mana is full. The plain land has none of these.
+ */
+export interface LandDef {
+  id: string;
+  name: string;
+  faction?: Faction;
+  fromTurn?: number;
+  chance?: number;
+  /** Never takes a target. */
+  effect?: Effect;
+}
 
 /** What a set trap waits for, and what it does then. */
 export type TrapRule =
@@ -70,6 +125,9 @@ export type TrapRule =
   | { when: 'enemyUnit'; do: 'weaken'; attack: number; health: number }
   | { when: 'friendlyFight'; do: 'buff'; attack: number; health: number; keywords?: Keyword[] }
   | { when: 'friendlyDeath'; do: 'revive' };
+
+/** What sort of creature a unit is, for cards that care. */
+export type UnitKind = 'beast';
 
 export type CardType = 'unit' | 'spell' | 'trap' | 'artifact';
 
@@ -98,6 +156,16 @@ export interface CardDef {
   /** A unit's Finale: what happens when it is destroyed. It never takes a target. */
   finale?: Effect;
   trap?: TrapRule;
+  kind?: UnitKind;
+  /** What a unit does by itself while it is in play. The effect never takes a target. */
+  trigger?: { when: TriggerEvent; effect: Effect };
+  /** A deck may hold only one copy. */
+  legendary?: boolean;
+  /**
+   * While this unit is in play, another unit its owner plays from hand with this much health or less
+   * transforms, after its Debut, into a random unit of the kind in the hero's colors.
+   */
+  evolves?: { maxHealth: number; kind: UnitKind };
   /** An artifact's uses before it leaves play. */
   charges?: number;
   /** Made by other cards; never in a deck and never goes to the graveyard. */
@@ -136,6 +204,7 @@ export interface DeckDef {
   name: string;
   heroId: string;
   blurb: string;
+  landId: string;
   cards: { id: string; count: number }[];
 }
 
@@ -163,8 +232,12 @@ export interface Artifact {
   used: boolean;
 }
 
+/** Cards played by type, artifact uses and traps sprung. */
+export type Tally = Record<CardType | 'uses' | 'sprung', number>;
+
 export interface PlayerState {
   heroId: string;
+  landId: string;
   health: number;
   maxHealth: number;
   /** Mana free to spend now. Mana held back for set traps is not in it. */
@@ -187,6 +260,8 @@ export interface PlayerState {
   powerUsed: boolean;
   /** Cards this player has played this turn, by type. */
   played: Record<CardType, number>;
+  /** What this player has done over the whole match, for daily goals. */
+  tally: Tally;
   /** Mana off the next card this player plays this turn. */
   discount: number;
   /** Draws attempted from an empty deck; each one hurts more than the last. */
@@ -200,16 +275,22 @@ export interface LogEntry {
   secret: boolean;
 }
 
+export type Draft = { kind: 'card'; options: string[] } | { kind: 'upgrade'; options: string[]; unit: number };
+
 export interface GameState {
   players: [PlayerState, PlayerState];
   /** Whose turn it is. The player who must act next is decider(state), which differs while blocking. */
   active: PlayerId;
   turn: number;
-  /** mulligan: both players redraw before turn 1. block: the defender is choosing blockers. */
-  phase: 'mulligan' | 'main' | 'block';
+  /** mulligan: both players redraw before turn 1. block: the defender is choosing blockers. draft: the active player is picking a card. */
+  phase: 'mulligan' | 'main' | 'block' | 'draft';
   mulliganed: [boolean, boolean];
   /** The attack waiting on blockers. */
   combat: { attackers: number[] } | null;
+  /** What the active player is picking from while drafting: card ids, or upgrade ids for a unit. Secret from the opponent. */
+  draft: Draft | null;
+  /** A unit of either side has died this turn. */
+  unitDied: boolean;
   /** The active player has attacked this turn; there is one attack a turn. */
   attacked: boolean;
   winner: PlayerId | 'draw' | null;
@@ -218,7 +299,7 @@ export interface GameState {
   log: LogEntry[];
 }
 
-export type Target = { kind: 'hero'; player: PlayerId } | { kind: 'unit'; uid: number };
+export type Target = { kind: 'hero'; player: PlayerId } | { kind: 'unit'; uid: number } | { kind: 'artifact'; uid: number };
 
 export interface Block {
   blocker: number;
@@ -234,6 +315,8 @@ export type Action =
   | { type: 'activate'; artifact: number; target?: Target }
   /** Uses the hero's power. */
   | { type: 'power'; target?: Target }
+  /** Takes one of the drafted cards or upgrades. */
+  | { type: 'draft'; index: number }
   | { type: 'attack'; attackers: number[] }
   | { type: 'block'; blocks: Block[] }
   | { type: 'end' };

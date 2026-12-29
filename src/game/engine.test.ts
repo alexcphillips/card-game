@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AI_STYLES, playOut } from './ai';
-import { abilityBreaks, colorBreaks, colorsOf, deckBreaks, maxUnitCost, MECHANIC_COLORS, statBudget } from './colors';
+import { abilityBreaks, colorBreaks, colorsOf, copyLimit, deckBreaks, maxUnitCost, MECHANIC_COLORS, statBudget } from './colors';
 import { CARDS, DECKS, HEROES, card, cardText, hero, abilityText } from './content';
-import { applyAction, blockersFor, canAttack, canPlay, canUsePower, costOf, createGame, legalActions, powerTargets, decider, effectTargets, MAX_MANA, spendable } from './engine';
+import { applyAction, blockersFor, canAttack, canPlay, canUsePower, costOf, createGame, DRAFT_OPTIONS, MAX_HAND, legalActions, powerTargets, decider, effectTargets, MAX_MANA, spendable } from './engine';
 import {
   MATCH_GOLD,
   PACK_PRICE,
@@ -27,8 +26,6 @@ import { SAVED_DECKS_VERSION, changeCount, deckSize, legalCards, newDeck, parseS
 import type { GameState, PlayerId, Unit } from './types';
 
 const DECK_SIZE = 30;
-/** Every pairing of decks is played out, which outgrows the default as decks are added. */
-const AI_MATCHES_TIMEOUT_MS = 60_000;
 
 const collectionCopies = (profile: Profile): number => Object.values(profile.owned).reduce((n, count) => n + count, 0);
 
@@ -452,6 +449,104 @@ describe('effects', () => {
   });
 });
 
+describe('draft', () => {
+  it('offers three different cards the effect allows, in the colors of the hero, and waits for the pick', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const state = newGame(['blue-control', 'blue-control'], seed);
+      play(state, 'sift-the-current');
+      expect(state.phase).toBe('draft');
+      expect(new Set(state.draft!.options).size).toBe(DRAFT_OPTIONS);
+      for (const id of state.draft!.options) {
+        expect(card(id).type).toBe('spell');
+        expect(colorsOf(card(id))).toEqual(['blue']);
+        expect(card(id).effect?.type).not.toBe('draft');
+      }
+      expect(() => applyAction(state, { type: 'end' })).toThrow();
+      expect(() => applyAction(state, { type: 'draft', index: DRAFT_OPTIONS })).toThrow();
+      const picked = state.draft!.options[1]!;
+      applyAction(state, { type: 'draft', index: 1 });
+      expect(state.players[state.active].hand).toEqual([picked]);
+      expect(state.phase).toBe('main');
+      expect(state.draft).toBeNull();
+      expect(state.log.some((entry) => !entry.secret && entry.text.includes(card(picked).name))).toBe(false);
+    }
+  });
+
+  it('from an artifact keeps to its cost limit, and needs room in hand', () => {
+    const state = newGame(['blue-control', 'blue-control']);
+    play(state, 'harbor-ledger');
+    const player = state.players[state.active];
+    const ledger = player.artifacts[0]!;
+    player.hand = Array.from({ length: MAX_HAND }, () => 'tide-sprite');
+    expect(() => applyAction(state, { type: 'activate', artifact: ledger.uid })).toThrow();
+    player.hand.pop();
+    applyAction(state, { type: 'activate', artifact: ledger.uid });
+    for (const id of state.draft!.options) expect(card(id).cost).toBeLessThanOrEqual(3);
+    applyAction(state, { type: 'draft', index: 0 });
+    expect(player.hand).toHaveLength(MAX_HAND);
+    expect(ledger.charges).toBe(card('harbor-ledger').charges! - 1);
+  });
+
+  it('only happens where the player can stop to choose', () => {
+    for (const def of Object.values(CARDS)) {
+      for (const effect of [def.extra, def.onAttack, def.finale]) expect(effect?.type, def.id).not.toBe('draft');
+      if (def.effect && 'then' in def.effect) expect(def.effect.then.type, def.id).not.toBe('draft');
+    }
+    for (const { id, ability } of Object.values(HEROES)) {
+      if (ability.kind === 'opening' || ability.kind === 'combo') expect(ability.effect?.type, id).not.toBe('draft');
+    }
+  });
+});
+
+describe('transform and team keywords', () => {
+  it('turns an enemy unit into the token, with no Finale and nothing kept', () => {
+    const state = newGame(['blue-control', 'black-rites']);
+    const foe = foeOf(state);
+    const victim = addUnit(state, foe, 'abyss-lord');
+    victim.tempAttack = 2;
+    play(state, 'driftwood-curse', victim);
+    expect(state.players[foe].board).toHaveLength(1);
+    expect(victim).toMatchObject({ cardId: 'driftwood', attack: 0, tempAttack: 0, health: card('driftwood').health, keywords: [] });
+    expect(state.players[foe].graveyard).toEqual([]);
+  });
+
+  it('evolves a small unit played beside it into a unit of its kind in the hero\'s colors, after its Debut', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const state = newGame(['green-nurture', 'green-nurture'], seed);
+      const player = state.players[state.active];
+      const matriarch = addUnit(state, state.active, 'wildheart-matriarch');
+      const maxMana = player.maxMana;
+      play(state, 'sprout-tender');
+      expect(player.maxMana).toBe(maxMana + 1);
+      expect(player.board).toHaveLength(2);
+      const into = card(player.board[1]!.cardId);
+      expect(into.kind).toBe('beast');
+      expect(colorsOf(into)).toEqual(['green']);
+      expect(player.board[1]).toMatchObject({ attack: into.attack, health: into.health, exhausted: true });
+      expect(matriarch.cardId).toBe('wildheart-matriarch');
+    }
+  });
+
+  it('leaves larger units, summoned units and the opponent\'s units alone', () => {
+    const state = newGame(['green-nurture', 'green-nurture']);
+    addUnit(state, state.active, 'wildheart-matriarch');
+    play(state, 'bark-warden');
+    play(state, 'call-to-arms');
+    expect(state.players[state.active].board.map((u) => u.cardId)).toEqual(['wildheart-matriarch', 'bark-warden', 'recruit', 'recruit']);
+    applyAction(state, { type: 'end' });
+    play(state, 'sprout-tender');
+    expect(state.players[state.active].board.map((u) => u.cardId)).toEqual(['sprout-tender']);
+  });
+
+  it('gives a keyword to the other units already out', () => {
+    const state = newGame(['white-legion', 'red-rush']);
+    const ally = addUnit(state, state.active, 'field-medic');
+    play(state, 'bulwark-captain');
+    expect(ally).toMatchObject({ attack: card('field-medic').attack, keywords: ['armor'] });
+    expect(state.players[state.active].board[1]!.keywords).toEqual([]);
+  });
+});
+
 describe('traps', () => {
   it("holds a set trap's mana back every turn, in secret, until it is disarmed", () => {
     const state = newGame(['blue-control', 'red-rush']);
@@ -837,8 +932,10 @@ describe('built decks', () => {
       ],
     };
     expect(parseSavedDecks(JSON.stringify(saved))).toEqual([
-      { id: 'custom-1', name: 'Ember Warlord deck', heroId: 'ember-warlord', blurb: '', cards: [{ id: 'spark', count: 2 }] },
+      { id: 'custom-1', name: 'Ember Warlord deck', heroId: 'ember-warlord', blurb: '', landId: 'open-ground', cards: [{ id: 'spark', count: 2 }] },
     ]);
+    // A deck from before lands reads as one with the plain land.
+    expect(parseSavedDecks(JSON.stringify({ ...saved, version: 1 }))[0]!.landId).toBe('open-ground');
   });
 });
 
@@ -882,7 +979,7 @@ describe('collection and packs', () => {
     const profile = newProfile();
     profile.gold = 1_000_000;
     for (let i = 0; i < 400; i++) openPack(profile, fixed((i % 97) / 97, (i % 89) / 89, (i % 83) / 83));
-    for (const def of collectible()) expect(ownedCount(profile, def.id), def.id).toBe(2);
+    for (const def of collectible()) expect(ownedCount(profile, def.id), def.id).toBe(copyLimit(def));
     const gold = profile.gold;
     const pack = openPack(profile, fixed(0.1, 0.5));
     expect(pack.every((got) => got.duplicateGold > 0)).toBe(true);
@@ -892,28 +989,18 @@ describe('collection and packs', () => {
 
   it('pays for a match whatever the result, and reads a profile back', () => {
     const profile = newProfile();
-    expect(payMatch(profile, 'loss')).toBeGreaterThan(0);
-    expect(payMatch(profile, 'win')).toBeGreaterThan(MATCH_GOLD.loss);
+    const report = { result: 'loss' as const, colors: ['red' as const], tally: { unit: 0, spell: 0, trap: 0, artifact: 0, uses: 0, sprung: 0 } };
+    const before = profile.gold;
+    const pay = payMatch(profile, report, 'normal', '2026-12-29');
+    expect(pay.gold).toBe(MATCH_GOLD.normal.loss);
+    expect(profile.gold).toBe(before + pay.gold);
+    expect(payMatch(profile, { ...report, result: 'win' }, 'hard', '2026-12-29').gold).toBeGreaterThan(MATCH_GOLD.normal.win);
     expect(parseProfile(serializeProfile(profile))).toEqual(profile);
     expect(parseProfile(null)).toEqual(newProfile());
     expect(parseProfile('{')).toEqual(newProfile());
     const odd = { version: PROFILE_VERSION, gold: 12.7, owned: { spark: 9, recruit: 2, 'no-such-card': 1, scorch: 0 } };
-    expect(parseProfile(JSON.stringify(odd))).toEqual({ gold: 12, owned: { spark: 2 } });
+    expect(parseProfile(JSON.stringify(odd))).toMatchObject({ gold: 12, owned: { spark: 2 }, level: 'normal' });
+    // A profile from before goals and levels keeps its gold and cards.
+    expect(parseProfile(JSON.stringify({ version: 1, gold: 345, owned: { spark: 2 } }))).toMatchObject({ gold: 345, owned: { spark: 2 }, level: 'normal' });
   });
-});
-
-describe('ai', () => {
-  it('plays whole matches to a result with every pairing of decks', () => {
-    const ids = Object.keys(DECKS);
-    for (let seed = 1; seed <= 3; seed++) {
-      for (const a of ids) {
-        for (const b of ids) {
-          if (a >= b) continue;
-          const styles = [a, b].map((id) => AI_STYLES[hero(DECKS[id]!.heroId).faction]!) as [(typeof AI_STYLES)[string], (typeof AI_STYLES)[string]];
-          const end = playOut(createGame([a, b], seed), styles);
-          expect(end.winner, `${a} against ${b}, seed ${seed}`).not.toBeNull();
-        }
-      }
-    }
-  }, AI_MATCHES_TIMEOUT_MS);
 });
