@@ -168,12 +168,26 @@ export function dealFrom(el: HTMLElement, from: Place, to: Place, order: number,
 
 /** When a unit that runs at something gets there. */
 export const HIT_AT = 300;
+/** The whole of it, there and back. */
+export const RUN_MS = HIT_AT / 0.5;
+/** How far along the way a unit gets to what it hits: halfway, edge to edge, when that comes to meet it. */
+function reachOf(from: Place, at: Place, halfway: boolean): number {
+  const [a, b] = [middleOf(from), middleOf(at)];
+  return halfway ? Math.max(0.12, 0.5 - (from.height * 0.42) / (Math.hypot(b.x - a.x, b.y - a.y) || 1)) : 0.72;
+}
+
+/** Where a unit is as its blow lands. */
+export function placeAtHit(from: Place, at: Place, halfway: boolean): Place {
+  const [a, b, share] = [middleOf(from), middleOf(at), reachOf(from, at, halfway)];
+  return { ...from, left: from.left + (b.x - a.x) * share, top: from.top + (b.y - a.y) * share };
+}
+
 /** A unit draws back, runs at what it hits, stops for a moment against it and comes back. Two units that fight meet halfway, edge to edge. */
 export function strike(el: HTMLElement, from: Place, at: Place, delay = 0, halfway = false): void {
   if (calm()) return;
   const [a, b] = [middleOf(from), middleOf(at)];
   const far = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-  const share = halfway ? Math.max(0.12, 0.5 - (from.height * 0.42) / far) : 0.72;
+  const share = reachOf(from, at, halfway);
   const by = (part: number): string => `${(b.x - a.x) * part}px ${(b.y - a.y) * part}px`;
   const back = -18 / far;
   el.animate(
@@ -184,7 +198,7 @@ export function strike(el: HTMLElement, from: Place, at: Place, delay = 0, halfw
       { translate: by(share * 0.96), zIndex: 6, offset: 0.6, easing: 'cubic-bezier(.3,0,.3,1)' },
       { translate: '0px 0px', zIndex: 6 },
     ],
-    { duration: HIT_AT / 0.5, delay, composite: 'add' },
+    { duration: RUN_MS, delay, composite: 'add' },
   );
 }
 

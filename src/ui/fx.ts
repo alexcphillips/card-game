@@ -4,12 +4,12 @@
 // screen (motion.ts), because the screen itself is redrawn after every tap.
 import { CARDS, card, hero, land, upgrade } from '../game/content';
 import { unitAttack } from '../game/engine';
-import type { Action, GameState, PlayerId, Target, Unit } from '../game/types';
+import type { Action, GameState, Keyword, PlayerId, Target, Unit } from '../game/types';
 import { newcomer, tell, tellFired, unearth } from './cast';
 import type { Cause, Clash, Spot, Story } from './cast';
 import { colorClasses, esc } from './common';
-import { BOLT_MS, at, bolt, getUp, mark, perish, quake, rise, sink, spark, sparkOn } from './effects';
-import { FLY_MS, HIT_AT, LAYER, calm, dealFrom, fade, flyTo, middleOf, passCard, slideFrom, strike } from './motion';
+import { BOLT_MS, at, bolt, dash, getUp, mark, perish, quake, rise, shell, shield, sink, slink, soar, spark, sparkOn } from './effects';
+import { FLY_MS, HIT_AT, LAYER, RUN_MS, calm, dealFrom, fade, flyTo, middleOf, passCard, placeAtHit, slideFrom, strike } from './motion';
 import type { Held } from './motion';
 import { placeOf, stageEl } from './stage';
 import type { Place } from './stage';
@@ -119,7 +119,7 @@ function unitChanges(was: Unit, now: Unit): Parameters<typeof float>[1] {
   if (health !== 0) lines.push({ text: signed(health), kind: health < 0 ? 'hurt' : 'heal' });
   if (attack > 0 || now.attack < was.attack) lines.push({ text: `${signed(attack)} attack`, kind: 'power' });
   if (now.stunTurns > was.stunTurns) lines.push({ text: 'Stunned', kind: 'note' });
-  if (was.keywords.includes('armor') && !now.keywords.includes('armor')) lines.push({ text: 'Armor', kind: 'note' });
+  if (was.keywords.includes('armor') && !now.keywords.includes('armor')) lines.push({ text: 'Armor broken', kind: 'note' });
   return lines;
 }
 
@@ -260,6 +260,20 @@ function tellAnswers(story: Story, start: number): number {
 /** What is written across a unit isn't there before it is true. */
 function hideStatus(el: HTMLElement | null, ms: number): void {
   if (ms > 0) el?.querySelector('.unit-status')?.animate([{ opacity: 0 }, { opacity: 0 }], ms);
+}
+
+/** A keyword a unit was given shows on it, and only then joins its marks. */
+function gain(el: HTMLElement, rect: Place, given: Keyword[], ms: number, color: string): void {
+  const marks = [...el.querySelectorAll<HTMLElement>('[data-k]')];
+  // With no marks before, the strip they are on is new as well.
+  if (ms > 0 && marks.every((m) => given.includes(m.dataset.k as Keyword))) el.querySelector('.unit-keys')?.animate([{ opacity: 0 }, { opacity: 0 }], ms + 200);
+  given.forEach((k, i) => {
+    const start = ms + i * 220;
+    if (k === 'ward') shell(rect, start, 'close');
+    else mark(k, rect, start, color);
+    if (k === 'haste') dash(rect, start);
+    if (start > 0) el.querySelector(`[data-k="${k}"]`)?.animate([{ opacity: 0 }, { opacity: 0 }], start + 200);
+  });
 }
 
 /** What the traps that sprang did to units. One that hurts attackers comes before everything, and one that brings back the dead after it. */
@@ -483,24 +497,35 @@ export function showAction(before: Before, after: GameState, action: Action, who
   const hitOf = (uid: number): number => clashOf(uid)?.hit ?? story.units.get(uid) ?? base;
   for (const { a, b, start } of story.clashes) clash(before, oldUnits, a, b, start, defender);
   const settled = tellDeaths(story, hitOf);
-  /** A unit with Drain, or what it fought, gives its hero health a moment after the blow. */
-  const drained = fights.map((f, i) => {
+  /** What a blow does to a hero a moment after it lands: Drain takes its health home, and Trample goes on through the blocker. */
+  const carried = fights.map((f, i) => {
     const got: PlayerId[] = [];
+    const attacker = oldUnits.get(f.attacker);
+    const health = (p: PlayerId): number => fights[i - 1]?.health[p] ?? old.players[p].health;
+    if (f.blocker !== null && attacker?.keywords.includes('trample') && f.health[defender] < health(defender)) {
+      got.push(defender);
+      const [from, to] = [story.unitPlace(f.blocker), place(heroEl(defender))];
+      if (from && to) {
+        bolt(from, to, 'trample', card(attacker.cardId).faction, fightAt(i) + HIT_AT);
+        sparkOn(to, fightAt(i) + HIT_AT + BOLT_MS, card(attacker.cardId).faction);
+      }
+    }
     for (const uid of [f.attacker, f.blocker]) {
       const unit = uid === null ? undefined : oldUnits.get(uid);
       if (!unit?.keywords.includes('drain')) continue;
       const p = old.players[0].board.includes(unit) ? 0 : 1;
-      if (f.health[p] > (fights[i - 1]?.health[p] ?? old.players[p].health)) got.push(p);
+      if (f.health[p] <= health(p)) continue;
+      got.push(p);
+      const bled = uid === f.attacker ? f.blocker : f.attacker;
+      const [from, to] = [bled === null ? place(heroEl(defender)) : story.unitPlace(bled), place(heroEl(p))];
+      if (!from || !to) continue;
+      bolt(from, to, 'drain', 'heal', fightAt(i) + HIT_AT);
+      rise(to, fightAt(i) + HIT_AT + BOLT_MS, 'heal');
     }
     return got;
   });
-  fights.forEach((f, i) => drained[i]!.forEach((p) => {
-    const mine = p === old.active ? f.blocker : f.attacker;
-    const [from, to] = [mine === null ? place(heroEl(defender)) : story.unitPlace(mine), place(heroEl(p))];
-    if (from && to) bolt(from, to, 'soul', 'heal', fightAt(i) + HIT_AT);
-  }));
-  const drainMs = calm() ? 0 : BOLT_MS;
-  const wait = Math.max(base + (drained.at(-1)?.length ? drainMs : 0), settled, ...story.units.values(), ...story.heroes.map((h) => h.ms));
+  const carryMs = calm() ? 0 : BOLT_MS;
+  const wait = Math.max(base + (carried.at(-1)?.length ? carryMs : 0), settled, ...story.units.values(), ...story.heroes.map((h) => h.ms));
 
   // The row closes up once the dead have left it.
   const lost = [...before.units.keys()].filter((uid) => !nowUnits.has(uid));
@@ -511,7 +536,14 @@ export function showAction(before: Before, after: GameState, action: Action, who
     if (!c) return;
     const foe = uid === c.a ? c.b : c.a;
     const to = foe === null ? place(heroEl(defender)) : story.unitPlace(foe);
-    if (to) strike(el, from, to, c.start, foe !== null);
+    if (!to) return;
+    strike(el, from, to, c.start, foe !== null);
+    const [unit, other] = [oldUnits.get(uid), foe === null ? undefined : oldUnits.get(foe)];
+    const has = (k: Keyword, who = unit): boolean => who?.keywords.includes(k) ?? false;
+    if (has('flying')) soar(el, c.start, RUN_MS);
+    if (uid === c.a && has('sneak')) slink(el, from, c.start, RUN_MS);
+    // What a unit with Reach does about one that flies.
+    if (uid === c.b && has('reach') && !has('flying') && has('flying', other)) bolt(from, to, 'reach', card(unit!.cardId).faction, Math.max(0, c.start + HIT_AT - BOLT_MS));
   };
 
   for (const [uid, seen] of before.units) {
@@ -526,22 +558,37 @@ export function showAction(before: Before, after: GameState, action: Action, who
       slideFrom(el, seen.rect, rect, Math.max(closing, story.arrive.get(uid) ?? 0));
       if (was.cardId !== now.cardId) masked(seen, rect, hit);
       if (now.stunTurns > was.stunTurns) hideStatus(el, hit);
+      const revived = was.keywords.includes('relentless') && !now.keywords.includes('relentless') && now.keywords.includes('cantBlock');
+      const lost = (k: Keyword): boolean => was.keywords.includes(k) && !now.keywords.includes(k) && was.cardId === now.cardId && !revived;
+      if (lost('armor')) {
+        const c = clashOf(uid);
+        const foe = c && (uid === c.a ? c.b : c.a);
+        const to = !c ? null : foe === null ? place(heroEl(defender)) : story.unitPlace(foe);
+        shield(to ? placeAtHit(seen.rect, to, foe !== null) : seen.rect, hit);
+      }
+      // It wears off as its owner's turn begins.
+      if (lost('ward')) shell(rect, story.turnAt, 'burst');
+      const given = was.cardId === now.cardId && !revived ? now.keywords.filter((k) => !was.keywords.includes(k)) : [];
+      const givenAt = story.units.get(uid) ?? (action.type === 'block' || action.type === 'attack' ? acted : hit);
+      gain(el, seen.rect, given, givenAt, card(now.cardId).faction);
+      if (given.includes('cantAttack') || given.includes('cantBlock')) hideStatus(el, givenAt);
       run(uid, el, seen.rect);
       const [attack, health] = (['.atk', '.hp'] as const).map((badge) => holdNumber(el.querySelector<HTMLElement>(badge), seen.el.querySelector(badge)));
       // Attack it was given before its fight is there when it fights.
-      const given = story.units.get(uid);
-      const early = given !== undefined && given < hit && lines.some((l) => l.kind === 'power');
+      const told = story.units.get(uid);
+      const early = told !== undefined && told < hit && lines.some((l) => l.kind === 'power');
       if (early) {
-        at(given, () => {
+        at(told, () => {
           attack!();
           float(seen.rect, lines.filter((l) => l.kind === 'power'));
         });
       }
-      if (was.keywords.includes('relentless') && !now.keywords.includes('relentless') && now.keywords.includes('cantBlock')) {
+      if (revived) {
         // Dead first, and only then back with what it comes back with.
         const back = hit + (calm() ? 0 : 480);
         getUp(el, hit + 120);
         rise(rect, back, 'black');
+        mark('relentless', rect, Math.max(0, back - 140), 'black');
         hideStatus(el, back);
         at(hit, () => {
           const number = el.querySelector('.hp');
@@ -594,8 +641,13 @@ export function showAction(before: Before, after: GameState, action: Action, who
     const el = oldUnits.has(uid) ? null : unitEl(uid);
     if (!el) continue;
     run(uid, el, placeOf(el));
-    el.style.animationDelay = `${story.arrive.get(uid) ?? (closing || (action.type === 'play' ? 0 : lead))}ms`;
+    const enters = story.arrive.get(uid) ?? (closing || (action.type === 'play' ? 0 : lead));
+    el.style.animationDelay = `${enters}ms`;
     once(el, 'fx-enter');
+    const { keywords } = nowUnits.get(uid)!;
+    const stands = enters + (held && uid === story.played ? FLY_MS + 200 : 250);
+    if (keywords.includes('ward')) shell(placeOf(el), stands, 'close');
+    if (keywords.includes('haste')) dash(placeOf(el), stands);
   }
   // An artifact that was broken comes apart where it was.
   for (const [uid, seen] of before.relics) {
@@ -618,7 +670,7 @@ export function showAction(before: Before, after: GameState, action: Action, who
   for (const p of [0, 1] as const) {
     // Known shares first, each at its own time; whatever else happened comes with the last of them.
     const steps: { ms: number; health?: number; by?: number }[] = [
-      ...fights.map((f, i) => ({ health: f.health[p], ms: fightAt(i) + HIT_AT + (drained[i]!.includes(p) ? drainMs : 0) })),
+      ...fights.map((f, i) => ({ health: f.health[p], ms: fightAt(i) + HIT_AT + (carried[i]!.includes(p) ? carryMs : 0) })),
       ...story.heroes.filter((h) => h.p === p),
     ].sort((a, b) => a.ms - b.ms);
     if (steps.length === 0) steps.push({ ms: wait });

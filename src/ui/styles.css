@@ -517,6 +517,11 @@ a { color: var(--mana); }
 .fx-sign { display: flex; align-items: center; translate: -24px -50%; transform-origin: 24px 50%; filter: drop-shadow(0 2px 6px #0009); }
 .fx-sign span { z-index: 1; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; font-size: 32px; color: #fff; background: radial-gradient(circle at 50% 35%, var(--c), var(--c-low)); border: 2px solid #fff; }
 .fx-sign b { margin-left: -14px; padding: 7px 14px 7px 22px; border-radius: 0 12px 12px 0; background: #161d3f; font: 400 18px/1 var(--title); white-space: nowrap; }
+.fx-shield span { width: 100%; height: 100%; display: grid; place-items: center; }
+.fx-shell { display: grid; place-items: center; translate: -50% -50%; font-size: 44px; color: #fff; border: 3px solid #dff3ff; border-radius: 22px; background: radial-gradient(circle, transparent 35%, color-mix(in srgb, var(--c) 70%, transparent)); box-shadow: 0 0 16px var(--c), inset 0 0 14px #fff9; }
+.fx-shell .pic { filter: drop-shadow(0 0 4px var(--c-low)) drop-shadow(0 1px 2px #000a); }
+.fx-dash { width: 110px; height: 7px; border-radius: 4px; background: linear-gradient(90deg, transparent, var(--c) 45%, #fff); filter: drop-shadow(0 0 4px var(--c)); }
+.fx-wing { position: absolute; z-index: -1; top: 34%; font-size: 52px; line-height: 0; color: #fff; filter: drop-shadow(0 2px 2px #0008); pointer-events: none; }
 .fx-spill { width: 30px; height: 42px; }
 .fx-spill .card { width: 100%; height: 100%; max-width: none; margin: 0; }
 .fx-relic .relic { margin: 0; }

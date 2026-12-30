@@ -1,5 +1,7 @@
 // The pieces an effect is shown with: something flying from its cause to what it changes, a bite, a tear, a spark, a
 // card swallowed, a unit breaking. They only draw, each at the time it is given; fx.ts decides which and when.
+import { KEYWORD_NAMES } from '../game/content';
+import type { Keyword } from '../game/types';
 import { picture, ui } from './art';
 import { LAYER, calm, cover, middleOf } from './motion';
 import type { Place } from './stage';
@@ -10,7 +12,10 @@ export const BOLT_MS = 380;
 /** A card on its way into what eats it. */
 export const SWALLOW_MS = 520;
 
-type Mark = 'claws' | 'bite' | 'skull' | 'stunned';
+type Mark = 'claws' | 'bite' | 'skull' | 'stunned' | Keyword;
+
+/** A keyword's own picture, the one it is marked with on a unit, or one of the ui group. */
+const glyph = (look: string): string => (look in KEYWORD_NAMES ? picture('keywords', look) : ui(look));
 
 /** Runs now, or later. */
 export const at = (ms: number, show: () => void): void => void (ms > 0 ? setTimeout(show, ms) : show());
@@ -26,7 +31,7 @@ function put(html: string, className: string, x: number, y: number, ms: number):
   return el;
 }
 
-/** Flies from one place to another in a shallow curve, with a tail. `look` is a picture of the ui group. */
+/** Flies from one place to another in a shallow curve, with a tail. `look` is a keyword or a picture of the ui group. */
 export function bolt(from: Place, to: Place, look: string, color: string, start: number): void {
   if (calm()) return;
   at(start, () => {
@@ -38,7 +43,7 @@ export function bolt(from: Place, to: Place, look: string, color: string, start:
       { translate: `calc(-50% + ${b.x - a.x}px) calc(-50% + ${b.y - a.y}px)`, scale: 1 },
     ];
     for (const i of [3, 2, 1, 0]) {
-      const el = put(i === 0 ? ui(look) : '', `${i === 0 ? 'fx-bolt' : 'fx-tail'} ${color}`, a.x, a.y, BOLT_MS + i * 32);
+      const el = put(i === 0 ? glyph(look) : '', `${i === 0 ? 'fx-bolt' : 'fx-tail'} ${color}`, a.x, a.y, BOLT_MS + i * 32);
       if (i > 0) el.style.opacity = `${0.75 - i * 0.18}`;
       el.animate(path, { duration: BOLT_MS, delay: i * 32, easing: 'cubic-bezier(.5,0,.9,.7)', fill: 'both' });
     }
@@ -61,12 +66,12 @@ export function sparkOn(place: Place, start: number, color = ''): void {
   spark(x, y, start, 96, color);
 }
 
-/** Claws, a bite, a skull or a stun coming down on something. */
+/** Claws, a bite, a skull, a stun or a keyword coming down on something. */
 export function mark(what: Mark, place: Place, start: number, color: string): void {
   at(start, () => {
     const { x, y } = middleOf(place);
     const size = Math.max(54, Math.min(place.width, place.height) * 1.1);
-    const el = put(what === 'skull' ? picture('ui', 'black') : ui(what), `fx-mark ${color}`, x, y, 480);
+    const el = put(what === 'skull' ? ui('black') : glyph(what), `fx-mark ${color}`, x, y, 480);
     el.style.fontSize = `${size}px`;
     const frames =
       calm() ? [{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }]
@@ -120,6 +125,73 @@ export function spill(pile: Place, count: number, start: number, down: boolean):
       el.animate([{ translate: '-50% -50%', rotate: '0deg', opacity: 1 }, { translate: `calc(-50% - ${18 + i * 14}px) calc(-50% + ${down ? 60 : -60}px)`, rotate: `${-60 - i * 35}deg`, opacity: 0 }], { duration: 620, delay: i * 90, fill: 'both', easing: 'cubic-bezier(.3,0,.8,.6)' });
     }
   });
+}
+
+/** Armor takes a blow: the shield comes up, and breaks. */
+export function shield(place: Place, hit: number): void {
+  if (calm()) return mark('armor', place, hit, 'white');
+  const up = Math.max(0, hit - 160);
+  at(up, () => {
+    const { x, y } = middleOf(place);
+    const el = put(`<span>${glyph('armor')}</span>`, 'fx-mark fx-shield white', x, y, hit - up + 640);
+    const size = `${Math.min(place.width, place.height) * 1.15}px`;
+    Object.assign(el.style, { fontSize: size, width: size, height: size });
+    el.animate([{ scale: 0.4, opacity: 0 }, { scale: 1.1, opacity: 1 }], { duration: 140, easing: 'ease-out' });
+    perish(el, 'broken', hit - up + 100, 520);
+  });
+}
+
+/** Ward: a shell that closes round a unit, holds for a moment when it keeps something off, or bursts. */
+export function shell(place: Place, start: number, how: 'close' | 'hold' | 'burst'): void {
+  at(start, () => {
+    const { x, y } = middleOf(place);
+    const el = put(glyph('ward'), 'fx-shell blue', x, y, 760);
+    Object.assign(el.style, { width: `${place.width + 22}px`, height: `${place.height + 22}px` });
+    const frames =
+      calm() ? [{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }]
+      : how === 'close' ? [{ scale: 1.7, opacity: 0 }, { scale: 0.96, opacity: 1, offset: 0.4 }, { scale: 1, opacity: 1, offset: 0.65 }, { scale: 1, opacity: 0 }]
+      : how === 'hold' ? [{ scale: 0.9, opacity: 0 }, { scale: 1.05, opacity: 1, offset: 0.2 }, { scale: 1, opacity: 1, offset: 0.7 }, { scale: 1, opacity: 0 }]
+      : [{ scale: 1, opacity: 0 }, { scale: 1, opacity: 1, offset: 0.25 }, { scale: 0.94, opacity: 1, offset: 0.4 }, { scale: 1.45, opacity: 0 }];
+    el.animate(frames, { duration: 740, fill: 'both', easing: 'ease-out' });
+  });
+}
+
+/** Haste: lines of speed past a unit. */
+export function dash(place: Place, start: number): void {
+  if (calm()) return;
+  at(start, () => {
+    for (let i = 0; i < 6; i++) {
+      const el = put('', 'fx-dash red', place.left + place.width / 2, place.top + place.height * (0.08 + i * 0.165), 560);
+      const far = place.width * (0.9 + (i % 3) * 0.25);
+      el.animate([{ translate: `calc(-50% - ${far}px) 0`, scale: '0.3 1', opacity: 0 }, { translate: '-50% 0', scale: '1.2 1', opacity: 1, offset: 0.45 }, { translate: `calc(-50% + ${far}px) 0`, scale: '0.3 1', opacity: 0 }], { duration: 380, delay: ((i * 5) % 6) * 28, fill: 'both', easing: 'ease-in-out' });
+    }
+  });
+}
+
+/** Flying: it opens its wings, rises over the table and comes down at the end. `ms` is how long its run takes. */
+export function soar(el: HTMLElement, start: number, ms: number): void {
+  if (calm()) return;
+  el.animate([{ scale: 1 }, { scale: 1.24, offset: 0.3 }, { scale: 1.16, offset: 0.55 }, { scale: 1 }], { duration: ms, delay: start, easing: 'ease-in-out' });
+  at(start, () => {
+    for (const side of [-1, 1]) {
+      const wing = document.createElement('span');
+      wing.className = 'fx-wing';
+      wing.innerHTML = glyph('flying');
+      wing.style.left = side < 0 ? '0' : '100%';
+      el.prepend(wing);
+      const flap = (turn: number): string => `translate(-50%, -50%) scaleX(${side}) rotate(${turn}deg)`;
+      wing.animate([{ transform: flap(50), opacity: 0 }, { transform: flap(-12), opacity: 1, offset: 0.2 }, { transform: flap(24), opacity: 1, offset: 0.4 }, { transform: flap(-12), opacity: 1, offset: 0.6 }, { transform: flap(20), opacity: 1, offset: 0.8 }, { transform: flap(50), opacity: 0 }], { duration: ms, fill: 'both' });
+      setTimeout(() => wing.remove(), ms);
+    }
+  });
+}
+
+/** Sneak: it goes as a shadow and is only seen when it strikes. */
+export function slink(el: HTMLElement, place: Place, start: number, ms: number): void {
+  if (calm()) return;
+  mark('sneak', place, start, 'black');
+  rise(place, start, 'black');
+  el.animate([{ opacity: 1, filter: 'brightness(1)' }, { opacity: 0.3, filter: 'brightness(0.2)', offset: 0.2 }, { opacity: 0.3, filter: 'brightness(0.2)', offset: 0.44 }, { opacity: 1, filter: 'brightness(1)', offset: 0.52 }, { opacity: 1, filter: 'brightness(1)' }], { duration: ms, delay: start });
 }
 
 /** Dies and gets up again. */

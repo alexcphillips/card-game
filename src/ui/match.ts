@@ -24,6 +24,7 @@ import { clearFx, lookBefore, pilePlace, showAction } from './fx';
 import type { Before } from './fx';
 import { openRoom } from './online';
 import type { Line } from './online';
+import { shell } from './effects';
 import { REVEAL_MS, fade, putBack, reveal } from './motion';
 import type { Held } from './motion';
 import { chestBar, getProfile, rewardMatch } from './profile';
@@ -416,6 +417,7 @@ export function matchGrab(from: HTMLElement): Grab | null {
   /** For what is aimed by the current selection. Let go over nothing, it stays chosen and a tap can aim it. */
   const aimed = (lifts: boolean, line: number): Grab => {
     const goals = currentTargets().map((target) => ({ target, el: targetEl(target) })).filter((g): g is { target: Target; el: HTMLElement } => g.el !== null);
+    showWards();
     return {
       el, lifts, line, aims: true, targets: mark(goals.map((g) => g.el)),
       drop: (over, out, held) => {
@@ -503,10 +505,21 @@ export function matchGrab(from: HTMLElement): Grab | null {
   return null;
 }
 
+/** Says why a warded unit can't be picked, when something is being aimed at its side: all of them, or the one tapped. */
+function showWards(only?: number): void {
+  const theirs = game!.players[AI].board;
+  if (!currentTargets().some((t) => (t.kind === 'hero' ? t.player === AI : t.kind === 'unit' && theirs.some((u) => u.uid === t.uid)))) return;
+  for (const unit of theirs) {
+    const el = unit.keywords.includes('ward') && (only === undefined || only === unit.uid) ? targetEl({ kind: 'unit', uid: unit.uid }) : null;
+    if (el) shell(placeOf(el), 0, 'hold');
+  }
+}
+
 function tapUnit(uid: number): void {
   if (!game || aim({ kind: 'unit', uid })) return;
   const found = findUnit(uid);
   if (!found) return;
+  showWards(uid);
   selection = { kind: 'inspect', uid };
   if (myBlock()) {
     if (found.owner === ME) {
@@ -682,7 +695,7 @@ function renderUnit(unit: Unit, owner: PlayerId, targets: Target[]): string {
   if (unit.stunTurns > 0) classes.push('stunned');
   if (selection?.kind === 'inspect' && selection.uid === unit.uid) classes.push('looked');
   const terms = unit.keywords.map((k) => ({ k, term: keywordTerm(k) }));
-  const marks = terms.filter(({ term }) => term.group !== 'status').map(({ k, term }) => `<i class="t-${term.group}">${picture('keywords', k)}</i>`).join('');
+  const marks = terms.filter(({ term }) => term.group !== 'status').map(({ k, term }) => `<i class="t-${term.group}" data-k="${k}">${picture('keywords', k)}</i>`).join('');
   // Something wrong with a unit is written out: it changes what the unit can do right now.
   const wrong = [...(unit.stunTurns > 0 ? [STUNNED] : []), ...terms.map(({ term }) => term).filter((term) => term.group === 'status')];
   const statuses = wrong.map((term) => `<span>${esc(term.name)}</span>`).join('');

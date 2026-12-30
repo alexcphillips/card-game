@@ -110,6 +110,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **A tapped card is read where it lies**, enlarged, and the box between the two sides says only what its terms mean. The box leaves the hand and every unit's numbers in view, since those are what the player is comparing.
 - **An effect is seen to travel from its cause to what it changes**, in the color of the card behind it, and the number changes when it arrives. A price is shown before what it pays for: the unit is torn apart and then its blood flies out, or the card is swallowed and then the new one is drawn. Otherwise the player sees numbers change and has to work out why.
 - **What happens by itself says who did it.** A passive shows its picture and name over its hero before it acts, a land or a unit swells or sends its effect from where it stands. Nobody pressed anything, so without that the player can't tell a passive from a card.
+- **A keyword shows when it matters, with the picture it is marked by.** Armor breaks as it takes the blow, Trample goes on to the hero, Ward lights up when something is aimed at its side. Seen at work, a mark is learned without reading its rule.
 - **A turn's end is over before the next turn is announced.** What the end set off belongs to the player whose turn it was.
 - **How a unit goes tells why it went.** One beaten in a fight or by damage breaks; one given up withers; one sent back to a hand is only lifted away.
 - **Feedback never blocks a tap**, and it keeps to fades when the device asks for less motion.
