@@ -47,6 +47,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 
 - **Color:** it uses only mechanics its color is allowed. Debut, Attack and Finale are open to every color, but what they do must be legal for the color.
 - **Stats:** a unit's attack plus health stays within the budget for its cost (`statBudget`). A keyword or an effect is paid for out of that budget, so a unit with text is smaller than a plain one.
+- **No card is simply worse than another its decks could hold.** Each needs a reason to be picked, so two units of one cost differ in what they do or in how their attack and health are split. A hero's own card may beat a common one. A test compares every pair.
 - **Cost cap:** each color has a highest unit cost (`MAX_UNIT_COST`). The order (red lowest, green highest) is the order the colors want the match to end in.
 - **Finale and sacrifice effects never take a target**, because nobody is choosing at that moment.
 - **Removal is conditional, with one exception in black.** An answer leaves some kind of unit it can't answer. Black's `cold-verdict` destroys any unit, since destroying is black's trade and Ward, counters and what a unit does when it arrives or dies already blunt it. It costs more than a conditional answer and stays the only card of its kind.

@@ -143,6 +143,37 @@ describe('content', () => {
     }
   });
 
+  it('no card is simply worse than another its decks could hold', () => {
+    const TEXT = ['effect', 'extra', 'onAttack', 'finale', 'trigger', 'evolves', 'onReturn', 'trap'] as const;
+    /** The same text with numbers at least as good. Only amounts are compared; anything else must be equal. */
+    const covers = (a: unknown, b: unknown, key = ''): boolean => {
+      if (typeof a === 'number' && typeof b === 'number') return key === 'amount' || key === 'count' ? a >= b : a === b;
+      if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a === b;
+      const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+      return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => covers(x[k], y[k], k));
+    };
+    const cards = Object.values(CARDS).filter((def) => !def.token);
+    const beaten = cards.flatMap((worse) =>
+      cards
+        .filter(
+          (better) =>
+            better !== worse &&
+            better.type === worse.type &&
+            better.cost <= worse.cost &&
+            // Whoever can play the one can play the other. A hero's own card may be better than what everyone has.
+            colorsOf(better).every((c) => colorsOf(worse).includes(c)) &&
+            (!better.signature || better.signature === worse.signature) &&
+            (better.attack ?? 0) >= (worse.attack ?? 0) &&
+            (better.health ?? 0) >= (worse.health ?? 0) &&
+            (better.charges ?? 0) >= (worse.charges ?? 0) &&
+            (worse.keywords ?? []).every((k) => better.keywords?.includes(k)) &&
+            TEXT.every((k) => worse[k] === undefined || covers(better[k], worse[k])),
+        )
+        .map((better) => `${worse.id} is beaten by ${better.id}`),
+    );
+    expect(beaten).toEqual([]);
+  });
+
   it('a two-color hero takes cards of either color, and a two-color card needs a hero with both', () => {
     const one = (id: string) => [{ id, count: 1 }];
     const colorBreak = (heroId: string, id: string) => deckBreaks(hero(heroId), one(id), card).filter((b) => !b.startsWith('has '));
