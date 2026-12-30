@@ -28,7 +28,7 @@ Read only what the task needs. **Code and `content/` are the source of truth;** 
 - **A new action works in both kinds of match.** It needs a check in `readAction()`, and `match.ts` sends it through `act()`, never straight to the engine.
 - **The 30-second clock is for people only.** There is none against the computer. Friend matches pay nothing.
 - **Playing needs an account**, against the computer too, so progress always belongs to somebody. A device that has signed in still plays with no connection.
-- **Accounts hold a name and a scrambled password, nothing else.** No emails, and no secrets in the repo.
+- **Accounts hold a name and a scrambled password, nothing else.** No emails, and no secrets in the repo. Matches against the computer are kept for the one player named in `wrangler.jsonc` (the user) and nobody else.
 - **Saved progress survives updates.** The game is live and people's cards, gold and decks are in their browsers and accounts. A change to what a profile or saved deck holds raises its version, reads the older ones, and has a test. A match in progress may be dropped: raise `SAVED_MATCH_VERSION`. Card and hero ids are part of the save, so don't rename or remove one without a migration.
 - **UI uses the shared pieces.** Cards are drawn only by `card-view.ts`, card grids by `card-list.ts`, pictures through `art.ts`. Colors come from the variables at the top of `styles.css`. Orange means "press this" or "you can use this", and nothing else.
 - **Cards behave like cards.** They are played by dragging, never by a button; a tap only reads. A card that comes or goes travels from or to where it belongs (`motion.ts`), and a new action needs the same. What a drag would do is decided in `matchGrab` in `match.ts`.
@@ -43,7 +43,7 @@ Read only what the task needs. **Code and `content/` are the source of truth;** 
 ## Checking work
 - Use Node 22 (`nvm use 22`); the shell's default is too old.
 - Every change: `npm run typecheck` and `npm test`.
-- A card, deck, hero or AI change: also `npm run sim -- 500`. Compare win rates with those from before the change, and give the numbers.
+- A card, deck, hero or AI change: also `npm run sim -- 500`. Compare win rates with those from before the change, and give the numbers. Look at the user's own matches too (`npx tsx scripts/my-matches.ts`): the AI plays some decks badly, so when the two disagree, trust enough matches by a person over it.
 - After changing cards, the hard opponent's decks may need `scripts/tune-decks.ts` (about two minutes a deck). Judge the result on seeds it wasn't tuned on.
 - A change to accounts, friends or friend matches: `npm run dev:server`, then `npx tsx scripts/online-check.ts`, and play it in two browsers at once. If another session is editing the game, test a copy: the server turns away a page built from other cards.
 - A UI change: look at it in a browser at 390×844 and 375×667, and turned sideways if it scrolls or measures positions.

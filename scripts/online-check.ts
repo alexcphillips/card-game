@@ -4,6 +4,7 @@
 import { AI_STYLES, chooseAction } from '../src/game/ai';
 import { newProfile, serializeProfile } from '../src/game/collection';
 import { serializeSavedDecks } from '../src/game/saved-decks';
+import { DECKS } from '../src/game/content';
 import { decider } from '../src/game/engine';
 import type { GameState } from '../src/game/types';
 import type { FromRoom, Me, Social } from '../src/online/protocol';
@@ -80,6 +81,21 @@ const wrote = await a.call('/save', { rev: me.rev, save: me.save });
 check('a save is taken', wrote.status === 200 && wrote.data.rev > me.rev, wrote);
 const stale = await second.call('/save', { rev: me.rev, save: me.save });
 check('an older device gets the newer save instead', stale.status === 409 && stale.data.rev === wrote.data.rev, stale);
+
+// Matches against the computer are kept for one player only, and read only with the key.
+const played = { id: crypto.randomUUID(), at: Date.now(), version: VERSION, level: 'normal', decks: [DECKS['red-volley'], DECKS['green-growth']], seed: 1, actions: [], story: [], end: { result: 'win', turn: 9, health: [5, 0] } };
+check("nobody else's matches are taken", me.recorded === false && (await a.call('/played', played)).status === 400);
+const admin = new Player('admin');
+const known = await admin.call('/register', { name: admin.name, password: 'long enough', save });
+const adminMe = known.status === 200 ? known : await admin.call('/login', { name: admin.name, password: 'long enough' });
+check('the recorded player is told so', (adminMe.data as Me).recorded === true, adminMe);
+check('a match that is not one is refused', (await admin.call('/played', { ...played, end: null })).status === 400);
+check('their match is taken, and once when sent twice', (await admin.call('/played', played)).status === 200 && (await admin.call('/played', played)).status === 200);
+check('it cannot be read without the key', [401, 404].includes((await admin.call('/played')).status) && (await admin.call('/played', undefined, { authorization: 'Bearer wrong' })).status !== 200);
+if (process.env.RECORDS_KEY) {
+  const read = await admin.call('/played', undefined, { authorization: `Bearer ${process.env.RECORDS_KEY}` });
+  check('it can be read with it', read.status === 200 && read.data.records.filter((r: { id: string }) => r.id === played.id).length === 1, read);
+}
 
 a.goOnline();
 b.goOnline();

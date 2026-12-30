@@ -34,6 +34,8 @@ export interface Me {
   save: Save;
   /** Counts the saves. One made from an older count is refused, so a second device can't undo what the first did. */
   rev: number;
+  /** Matches against the computer are sent to be studied. Only for a player the server names. */
+  recorded: boolean;
 }
 
 export type Trouble =

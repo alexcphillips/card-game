@@ -156,3 +156,5 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 .wrangler
+# Secrets for the server, and for reading recorded matches
+.dev.vars

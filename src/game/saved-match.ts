@@ -2,6 +2,7 @@
 import { LEVELS } from './ai';
 import type { Level } from './ai';
 import { CARDS, HEROES, LANDS, UPGRADES } from './content';
+import type { MatchRecord } from './record';
 import type { GameState } from './types';
 
 /** Raised when what a match holds changes. A match saved in another version is dropped: it is one match, not progress. */
@@ -10,6 +11,8 @@ export const SAVED_MATCH_VERSION = 2;
 export interface SavedMatch {
   state: GameState;
   level: Level;
+  /** The match written down so far. One begun before there were any has none. */
+  record?: MatchRecord;
 }
 
 export const serializeMatch = (match: SavedMatch): string => JSON.stringify({ version: SAVED_MATCH_VERSION, ...match });
@@ -39,9 +42,9 @@ function known(state: GameState): boolean {
 export function parseMatch(text: string | null): SavedMatch | null {
   if (!text) return null;
   try {
-    const { version, state, level } = JSON.parse(text) as { version: number; state: GameState; level: Level };
+    const { version, state, level, record } = JSON.parse(text) as { version: number } & SavedMatch;
     if (version !== SAVED_MATCH_VERSION || !LEVELS.includes(level) || state.winner !== null || !known(state)) return null;
-    return { state, level };
+    return { state, level, ...(record ? { record } : {}) };
   } catch {
     return null;
   }

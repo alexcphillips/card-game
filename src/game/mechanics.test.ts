@@ -6,7 +6,9 @@ import { COLOR_EXCEPTIONS, colorBreaks, copyLimit, deckBreaks, keywordAllowed, l
 import { CARDS, DECKS, HARD_DECKS, HEROES, LANDS, UPGRADES, card, deckTerms, hero, landText, upgrade } from './content';
 import { MAX_BOARD, MAX_MANA, applyAction, canActivate, canPlay, canUsePower, createGame, handBonus, legalActions } from './engine';
 import { GOALS, GOALS_A_DAY, goalDef, goalsFor } from './goals';
+import { AI_STYLES, chooseAction } from './ai';
 import { newDeck, parseSavedDecks, serializeSavedDecks } from './saved-decks';
+import { closeRecord, isRecord, newRecord, replay, writeDown } from './record';
 import { parseMatch, serializeMatch } from './saved-match';
 import { viewFor } from './view';
 import type { Effect, GameState, PlayerId, Target, Unit } from './types';
@@ -575,5 +577,38 @@ describe('what happened by itself', () => {
     expect(state.fired).toEqual([{ player: p, by: 'unit', uid: chanter.uid }, { player: p, by: 'passive', uid: dead.uid }]);
     const seen = viewFor(state, foeOf(state)).fired;
     expect(seen.map((f) => f.player)).toEqual([1, 1]);
+  });
+});
+
+describe('a recorded match', () => {
+  it('plays again to the same end, also when it was left and picked up halfway', () => {
+    const decks: [typeof DECKS[string], typeof DECKS[string]] = [DECKS['red-volley']!, DECKS['green-growth']!];
+    let state = createGame(decks, 11);
+    let record = newRecord({ id: '00000000-0000-4000-8000-000000000000', at: 1, version: 'x', level: 'normal', decks, seed: 11 });
+    for (let i = 0; state.winner === null && i < 2000; i++) {
+      const action = chooseAction(state, i % 2 ? AI_STYLES.red! : AI_STYLES.green!);
+      const { turn } = state;
+      applyAction(state, action);
+      writeDown(record, turn, action, [{ player: 0, text: 'x', secret: false }]);
+      if (i === 20) {
+        const back = parseMatch(serializeMatch({ state, level: 'normal', record }))!;
+        [state, record] = [back.state, back.record!];
+      }
+    }
+    expect(state.winner).not.toBeNull();
+    expect(isRecord(record)).toBe(false);
+    closeRecord(record, state);
+    const sent: unknown = JSON.parse(JSON.stringify(record));
+    if (!isRecord(sent)) throw new Error('not a record');
+    const again = replay(sent);
+    expect([again.winner, again.turn, again.players.map((p) => p.health)]).toEqual([state.winner, state.turn, state.players.map((p) => p.health)]);
+    expect(sent.end!.result).toBe(state.winner === 0 ? 'win' : 'loss');
+  });
+
+  it('left before its end counts as given up', () => {
+    const state = createGame(['red-volley', 'green-growth'], 1);
+    const record = newRecord({ id: 'x', at: 1, version: 'x', level: 'normal', decks: [DECKS['red-volley']!, DECKS['green-growth']!], seed: 1 });
+    closeRecord(record, state);
+    expect(record.end!.result).toBe('gave-up');
   });
 });

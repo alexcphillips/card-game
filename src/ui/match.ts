@@ -5,16 +5,19 @@ import type { Level } from '../game/ai';
 import { WINS_PER_CHEST } from '../game/collection';
 import type { MatchPay } from '../game/collection';
 import { colorsOf } from '../game/colors';
-import { DECKS, HARD_DECKS, KEYWORD_NAMES, STUNNED, abilityText, card, cardTerms, effectsText, hero, keywordTerm, land, landText, termsIn, upgrade, upgradeText } from '../game/content';
+import { DECKS, HARD_DECKS, KEYWORD_NAMES, STUNNED, abilityText, card, cardTerms, deck, effectsText, hero, keywordTerm, land, landText, termsIn, upgrade, upgradeText } from '../game/content';
 import {
   activateTargets, applyAction, blockersFor, canActivate, canAttack, canPlay, canUsePower, cloneState, costOf, createGame, decider, handBonus, legalActions,
   playTargets, powerTargets, reserved, sameTarget, spendable, unitAttack,
 } from '../game/engine';
 import type { Term } from '../game/content';
 import type { FromRoom, RoomEvent, ToRoom } from '../online/protocol';
-import { TURN_MS } from '../online/protocol';
+import { TURN_MS, VERSION } from '../online/protocol';
+import { closeRecord, newRecord, writeDown } from '../game/record';
+import type { MatchRecord } from '../game/record';
 import { parseMatch, serializeMatch } from '../game/saved-match';
 import type { Action, Artifact, DeckDef, Draft, GameState, LogEntry, PlayerId, Target, Unit } from '../game/types';
+import { keepRecord } from './account';
 import { picture, ui } from './art';
 import { cardFace } from './card-view';
 import { colorClasses, esc, marked, termRows } from './common';
@@ -53,6 +56,8 @@ let selection: Selection | null = null;
 let aiStyle = AI_STYLES.red!;
 /** The opponent's difficulty for this match, fixed when it starts. */
 let level: Level = 'normal';
+/** This match written down, until it is over. */
+let record: MatchRecord | null = null;
 /** The match menu: the whole log, and giving up. */
 let menuOpen = false;
 let confirmConcede = false;
@@ -115,12 +120,18 @@ function clearPicks(): void {
   news = [];
 }
 
+/** A browser makes its own only on a secure page, which the game on a home network isn't. */
+const newId = (): string => crypto.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replaceAll('x', () => ((Math.random() * 16) | 0).toString(16));
+
 export function startMatch(myDeck: string | DeckDef): void {
   level = getProfile().level;
   // The deck picked by the player is left out, in its hard version too, so a match is never a deck against itself.
   const others = Object.values(level === 'hard' ? HARD_DECKS : DECKS).filter((d) => d.id !== myDeck && d.id !== `hard-${String(myDeck)}`);
   const theirDeck = others[Math.floor(Math.random() * others.length)] ?? myDeck;
-  game = createGame([myDeck, theirDeck], (Math.random() * 2 ** 31) | 0);
+  const seed = (Math.random() * 2 ** 31) | 0;
+  game = createGame([myDeck, theirDeck], seed);
+  const whole = (d: string | DeckDef): DeckDef => (typeof d === 'string' ? deck(d) : d);
+  record = newRecord({ id: newId(), at: Date.now(), version: VERSION, level, decks: [whole(myDeck), whole(theirDeck)], seed });
   enterMatch();
 }
 
@@ -139,12 +150,13 @@ function enterMatch(): void {
 function saveMatch(): void {
   // The server keeps a match against a friend.
   if (friend) return;
-  writeStored(MATCH_KEY, game && game.winner === null ? serializeMatch({ state: game, level }) : null);
+  writeStored(MATCH_KEY, game && game.winner === null ? serializeMatch({ state: game, level, ...(record ? { record } : {}) }) : null);
 }
 
 function leaveMatch(): void {
   clearTimeout(aiTimer);
   const wasFriend = friend !== null;
+  if (!wasFriend) closeMatchRecord();
   friend?.line.close();
   friend = null;
   game = null;
@@ -165,7 +177,9 @@ function step(action: Action, who: PlayerId, held: Held | null = null): void {
   const before = lookBefore(cloneState(game));
   const last = game.log.at(-1);
   applyAction(game, action);
-  const busy = showStep(before, game.log.slice(last ? game.log.lastIndexOf(last) + 1 : 0), action, who, held);
+  const log = game.log.slice(last ? game.log.lastIndexOf(last) + 1 : 0);
+  if (record) writeDown(record, before.state.turn, action, log);
+  const busy = showStep(before, log, action, who, held);
   if (game.winner === null && decider(game) === AI) scheduleAi(Math.max(busy, AI_STEP_MS));
 }
 
@@ -181,8 +195,17 @@ function showStep(before: Before, log: LogEntry[], action: Action, who: PlayerId
   return showAction(before, game!, action, who, ME, wholeCard, held);
 }
 
+/** The match is over or given up. */
+function closeMatchRecord(): void {
+  if (!record || !game) return;
+  closeRecord(record, game);
+  keepRecord(record);
+  record = null;
+}
+
 function payIfOver(): void {
   if (friend || !game || game.winner === null || reward) return;
+  closeMatchRecord();
   const player = game.players[ME];
   const result = game.winner === 'draw' ? 'draw' : game.winner === ME ? 'win' : 'loss';
   reward = rewardMatch({ result, colors: colorsOf(hero(player.heroId)), tally: player.tally }, level);
@@ -550,6 +573,9 @@ export function resumeMatch(): boolean {
   if (!left) return false;
   game = left.state;
   level = left.level;
+  record = left.record ?? null;
+  // The cards may have changed since it was left.
+  if (record && record.version !== VERSION) record.mixed = true;
   enterMatch();
   return true;
 }

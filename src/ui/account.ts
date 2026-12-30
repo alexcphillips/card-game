@@ -3,10 +3,12 @@
 import { newProfile, parseProfile, serializeProfile } from '../game/collection';
 import type { Profile } from '../game/collection';
 import { parseSavedDecks, serializeSavedDecks } from '../game/saved-decks';
+import { isRecord } from '../game/record';
+import type { MatchRecord } from '../game/record';
 import type { Me, Save, Trouble } from '../online/protocol';
 import { getDecks, replaceDecks } from './builder';
 import { getProfile, replaceProfile } from './profile';
-import { MATCH_KEY, onSaved, readStored, writeStored } from './storage';
+import { MATCH_KEY, RECORDS_KEY, onSaved, readStored, writeStored } from './storage';
 
 const ACCOUNT_KEY = 'card-game.account';
 const PUSH_AFTER_MS = 1500;
@@ -17,6 +19,8 @@ interface Mine {
   name: string;
   rev: number;
   changed: boolean;
+  /** Matches against the computer are sent to the server. */
+  recorded?: boolean;
 }
 
 let mine: Mine | null = readMine();
@@ -31,7 +35,7 @@ let taking = false;
 function readMine(): Mine | null {
   try {
     const saved = JSON.parse(readStored(ACCOUNT_KEY) ?? 'null') as Partial<Mine> | null;
-    return saved && typeof saved.name === 'string' && typeof saved.rev === 'number' ? { name: saved.name, rev: saved.rev, changed: saved.changed === true } : null;
+    return saved && typeof saved.name === 'string' && typeof saved.rev === 'number' ? { name: saved.name, rev: saved.rev, changed: saved.changed === true, recorded: saved.recorded === true } : null;
   } catch {
     return null;
   }
@@ -112,19 +116,21 @@ function take(me: Me): void {
   replaceProfile(parseProfile(me.save.profile, built.map((d) => d.heroId)));
   replaceDecks(built);
   taking = false;
-  setMine({ name: me.name, rev: me.rev, changed: false });
+  setMine({ name: me.name, rev: me.rev, changed: false, recorded: me.recorded });
 }
 
 /** Signed in: takes the newer of the two saves. */
 function settle(me: Me): void {
   expired = false;
   // Someone else's match against the computer is not this player's to finish.
-  if (mine && mine.name !== me.name) writeStored(MATCH_KEY, null);
+  if (mine && mine.name !== me.name) for (const key of [MATCH_KEY, RECORDS_KEY]) writeStored(key, null);
   // Played here since, and nowhere else: what is here is newer.
   if (mine?.name === me.name && mine.rev === me.rev) {
+    setMine({ ...mine, recorded: me.recorded });
     if (mine.changed) pushSoon();
   } else take(me);
   signedIn = true;
+  void sendRecords();
 }
 
 /** Signs in again with what the browser remembers. Throws when the server can't be reached. */
@@ -143,7 +149,7 @@ export async function rejoin(): Promise<boolean> {
 export async function register(name: string, password: string): Promise<void> {
   const save = mine ? { profile: serializeProfile(newProfile()), decks: serializeSavedDecks([]) } : saveHere();
   const me = await call<Me>('/register', { name, password, save });
-  if (mine) writeStored(MATCH_KEY, null);
+  if (mine) for (const key of [MATCH_KEY, RECORDS_KEY]) writeStored(key, null);
   take(me);
   expired = false;
   signedIn = true;
@@ -164,6 +170,47 @@ export async function logout(): Promise<void> {
   taking = false;
   setMine(null);
   writeStored(MATCH_KEY, null);
+  writeStored(RECORDS_KEY, null);
+}
+
+// Recorded matches
+
+const WAITING_MAX = 40;
+
+function waitingRecords(): MatchRecord[] {
+  try {
+    const list = JSON.parse(readStored(RECORDS_KEY) ?? '[]') as unknown;
+    return Array.isArray(list) ? list.filter(isRecord) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Sends a finished match against the computer, now or when there is a connection. Does nothing for a player who isn't recorded. */
+export function keepRecord(record: MatchRecord): void {
+  if (!mine?.recorded) return;
+  writeStored(RECORDS_KEY, JSON.stringify([...waitingRecords(), record].slice(-WAITING_MAX)));
+  void sendRecords();
+}
+
+let sending = false;
+async function sendRecords(): Promise<void> {
+  if (sending || !signedIn || !mine?.recorded) return;
+  sending = true;
+  try {
+    for (let next = waitingRecords()[0]; next; next = waitingRecords()[0]) {
+      try {
+        await call('/played', next);
+      } catch (e) {
+        // One the server won't have is dropped, so it doesn't hold up the rest.
+        if (!(e instanceof Failed) || e.why !== 'bad-request') return;
+      }
+      const { id } = next;
+      writeStored(RECORDS_KEY, JSON.stringify(waitingRecords().filter((r) => r.id !== id)));
+    }
+  } finally {
+    sending = false;
+  }
 }
 
 function pushSoon(ms = PUSH_AFTER_MS): void {

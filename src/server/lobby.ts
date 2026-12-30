@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { heroUnlocked, isProfileSave, ownsDeck, parseProfile, serializeProfile } from '../game/collection';
 import { deckBreaks } from '../game/colors';
 import { DECKS, HEROES, card } from '../game/content';
+import { isRecord } from '../game/record';
 import { parseSavedDecks, serializeSavedDecks } from '../game/saved-decks';
 import type { DeckDef } from '../game/types';
 import { NAME_RULE, PASSWORD_MAX, PASSWORD_MIN, VERSION } from '../online/protocol';
@@ -17,6 +18,9 @@ const CHALLENGE_MS = 2 * 60_000;
 const FRIENDS_MAX = 100;
 const ASKED_MAX = 30;
 const BODY_MAX = 100_000;
+/** Recorded matches: how many are kept, and how many are read at a time. */
+const RECORDS_MAX = 1000;
+const RECORDS_PAGE = 50;
 const COOKIE = 'card_session';
 /** How often something may be tried from one place: at most `n` times in `ms`. */
 const LIMITS = { register: { n: 10, ms: 60 * 60_000 }, login: { n: 20, ms: 10 * 60_000 }, account: { n: 10, ms: 10 * 60_000 }, ask: { n: 40, ms: 60 * 60_000 } };
@@ -50,6 +54,7 @@ export class Lobby extends DurableObject<Env> {
       CREATE INDEX IF NOT EXISTS asks_b ON asks (b);
       CREATE TABLE IF NOT EXISTS challenges (a INTEGER PRIMARY KEY, b INTEGER NOT NULL, deck TEXT NOT NULL, ends INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS matches (account INTEGER PRIMARY KEY, id TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS played (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, record TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tries (key TEXT PRIMARY KEY, n INTEGER NOT NULL, ends INTEGER NOT NULL);
     `);
   }
@@ -76,6 +81,7 @@ export class Lobby extends DurableObject<Env> {
       return path === '/lobby' ? this.join(await this.signedIn(request), url.searchParams.get('v')) : new Response(null, { status: 404 });
     }
     if (request.method === 'GET' && path === '/me') return Response.json(this.me((await this.signedIn(request)).id));
+    if (request.method === 'GET' && path === '/played') return this.readPlayed(request, Number(url.searchParams.get('after')) || 0);
     if (request.method !== 'POST') throw new Refused('bad-request', 404);
     const body = await this.read(request);
     const from = request.headers.get('CF-Connecting-IP') ?? 'local';
@@ -90,6 +96,9 @@ export class Lobby extends DurableObject<Env> {
         return Response.json({}, { headers: { 'Set-Cookie': `${COOKIE}=; Path=/api; HttpOnly; SameSite=Lax; Max-Age=0` } });
       case '/save':
         return this.save(me, body);
+      case '/played':
+        this.keepPlayed(me, body);
+        break;
       case '/friends/ask':
         this.ask(me, this.named(body.name));
         break;
@@ -203,7 +212,28 @@ export class Lobby extends DurableObject<Env> {
 
   private me(id: number): Me {
     const row = this.rows<{ name: string; profile: string; decks: string; rev: number }>('SELECT name, profile, decks, rev FROM accounts WHERE id = ?', id)[0]!;
-    return { name: row.name, rev: row.rev, save: { profile: row.profile, decks: row.decks } };
+    return { name: row.name, rev: row.rev, save: { profile: row.profile, decks: row.decks }, recorded: this.isRecorded(row.name) };
+  }
+
+  // Recorded matches
+
+  private isRecorded = (name: string): boolean => name.toLowerCase() === this.env.RECORDED_PLAYER?.toLowerCase();
+
+  /** Keeps a match against the computer. Sent again after a lost answer, it is kept once. */
+  private keepPlayed(me: Account, body: Body): void {
+    if (!this.isRecorded(me.name) || !isRecord(body)) throw new Refused('bad-request');
+    this.sql.exec('INSERT INTO played (id, record) VALUES (?, ?) ON CONFLICT (id) DO NOTHING', body.id, JSON.stringify(body));
+    this.sql.exec('DELETE FROM played WHERE n <= (SELECT MAX(n) FROM played) - ?', RECORDS_MAX);
+  }
+
+  /** For scripts/my-matches.ts, which has the key. The oldest first, a page at a time. */
+  private async readPlayed(request: Request, after: number): Promise<Response> {
+    const key = this.env.RECORDS_KEY;
+    if (!key) throw new Refused('bad-request', 404);
+    // Compared as hashes, so the time it takes says nothing about the key.
+    if ((await tokenHash(request.headers.get('Authorization') ?? '')) !== (await tokenHash(`Bearer ${key}`))) throw new Refused('signed-out', 401);
+    const rows = this.rows<{ n: number; record: string }>('SELECT n, record FROM played WHERE n > ? ORDER BY n LIMIT ?', after, RECORDS_PAGE);
+    return Response.json({ last: rows.at(-1)?.n ?? null, records: rows.map((r) => JSON.parse(r.record) as unknown) });
   }
 
   private save(me: Account, body: Body): Response {

@@ -13,17 +13,18 @@ Needs Node 22.
 - `npx tsx scripts/online-check.ts` — plays accounts, friends and a friend match against that server
 - `npm run deploy` — tests, builds and puts the game on Cloudflare (`wrangler.jsonc`)
 - `npm run sim -- 500` — AI-against-AI matches for every pairing of decks, with win rates by match length. Run it after changing a card.
+- `npx tsx scripts/my-matches.ts` — the recorded player's matches in the live game: win rates by deck beside the computer's with the same decks, and `--show 3` for one match turn by turn. Needs `RECORDS_KEY` in `.dev.vars`.
 - `npx tsx scripts/trace.ts red-rush green-growth 3` — prints one AI match turn by turn.
 
 ## Layout
 
 - `content/` — cards, heroes, decks, lands and upgrades as JSON. Card rules text is built from this data, never written by hand.
-- `src/game/` — the rules engine and the AI. No DOM in here: it takes actions and returns state, and is deterministic for a seed, so the server runs it too. `view.ts` is what one player may see of a match.
+- `src/game/` — the rules engine and the AI. No DOM in here: it takes actions and returns state, and is deterministic for a seed, so the server runs it too. `view.ts` is what one player may see of a match, and `record.ts` a match written down so it can be played again.
 - `src/server/` — the Cloudflare Worker: `lobby.ts` has accounts, saves, friends and challenges, `room.ts` is one friend match, and `duel.ts` its rules and clock, with nothing of Cloudflare in it. `src/online/protocol.ts` is what the browser and the server say to each other.
 - `src/ui/` — the browser UI, redrawn from the state after every tap. `main.ts` is the frame: the five tabs and what's open over them. The tabs are Play (`home.ts`), Decks (`builder.ts`), Cards (`collection.ts`), Packs (`profile.ts`, which also draws the daily goals, the chest and the difficulty) and Friends (`friends.ts`). `account.ts` keeps the browser's save and the account's the same, and `online.ts` holds the connections. `match.ts` is the match, `fx.ts` what each action looks like, `motion.ts` how cards fly, turn over and slide, `drag.ts` picking things up with a finger or the mouse, and `arrow.ts` the line drawn while aiming and from a blocker to its attacker. `card-view.ts` draws a card everywhere, `card-list.ts` is the grid with its filters, `backup.ts` is Settings. `styles.css` is the whole look, with the colors named at the top.
 - `content/art.json` — which picture each card, hero, land and keyword uses, by its name on [game-icons.net](https://game-icons.net) (CC BY 3.0, credited in Settings). After changing it run `npm run art`, which copies just those pictures into `src/ui/icons.json`.
 - **Vertical only.** An installed app is held upright by the manifest. A phone's browser can't be stopped from turning the page, so `stage.ts` turns the game back, and `turned-scroll.ts` handles scrolling while it is.
-- `scripts/` — the balance check and the match trace.
+- `scripts/` — the balance check, the match trace and the recorded matches.
 
 ## Collection, packs and deck building
 

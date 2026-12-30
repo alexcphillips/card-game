@@ -123,6 +123,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **Running out of time ends the turn, not the match.** A lost connection is then no worse than a few missed turns.
 - **A trap being set isn't announced to anyone.** What the server doesn't mention can't be noticed.
 - **Everyone signs in before playing.** Progress made without an account would have to be thrown away or merged on signing in, and merging would let people add up the free starting cards.
+- **One player's matches against the computer are recorded, to judge the balance by a person's play.** The computer misplays some decks, so its win rates alone would have us fix decks that are fine in better hands. Only the player named on the server is recorded; nobody else's matches leave their device. A match given up counts as lost, since leaving out the bad ones would flatter the deck.
 - **Accounts are a name and a password, without an email.** Less to fill in and nothing private to keep; the price is that a lost password is lost.
 
 ## Two colors

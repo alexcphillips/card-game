@@ -14,6 +14,8 @@
       { "name": "ROOMS", "class_name": "MatchRoom" },
     ],
   },
+  // The player whose matches against the computer are kept, to judge the balance by. Reading them takes the RECORDS_KEY secret.
+  "vars": { "RECORDED_PLAYER": "admin" },
   // Stored in SQLite, the only kind the free plan has. Never rename or remove Lobby: it holds every account.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby", "MatchRoom"] }],
   "observability": { "enabled": true },

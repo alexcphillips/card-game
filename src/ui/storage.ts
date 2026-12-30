@@ -34,5 +34,7 @@ export function keepStorage(): void {
 export const PROFILE_KEY = 'card-game.profile';
 /** Where a match against the computer is kept until it is over. */
 export const MATCH_KEY = 'card-game.match';
+/** Where recorded matches wait to be sent. */
+export const RECORDS_KEY = 'card-game.records';
 /** Where the built decks are kept. */
 export const DECKS_KEY = 'card-game.decks';
