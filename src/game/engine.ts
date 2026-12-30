@@ -2,7 +2,7 @@
 // artifact, attack or block may be aimed at. Deterministic for a given seed.
 import { colorsOf } from './colors';
 import { CARDS, UPGRADES, card, deck, hero, land, upgrade } from './content';
-import type { Bonus, KeptBonus, Action, Block, CardDef, DeckDef, Effect, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, TriggerEvent, Unit, UpgradeDef } from './types';
+import type { Bonus, KeptBonus, Action, Block, CardDef, DeckDef, Effect, Fired, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, TriggerEvent, Unit, UpgradeDef } from './types';
 
 export const MAX_MANA = 10;
 export const MAX_BOARD = 5;
@@ -166,6 +166,7 @@ export function createGame(deckIds: [string | DeckDef, string | DeckDef], seed: 
     nextUid: 1,
     fights: [],
     sprung: [],
+    fired: [],
     log: [],
   };
   shuffle(state, state.players[0].deck);
@@ -198,12 +199,18 @@ function drawCard(state: GameState, p: PlayerId): void {
   fire(state, p, 'draw');
 }
 
+/** Notes what happened by itself. Replaced and not pushed to, since a copy of the match shares it. */
+function note(state: GameState, player: PlayerId, by: Fired['by'], uid?: number): void {
+  state.fired = [...state.fired, { player, by, ...(uid === undefined ? {} : { uid }) }];
+}
+
 /** Lets this player's units that wait for `when` do what they do. `except` is a unit just played, which doesn't answer itself. */
 function fire(state: GameState, p: PlayerId, when: TriggerEvent, except?: Unit): void {
   const player = state.players[p];
   for (const unit of [...player.board]) {
     const trigger = card(unit.cardId).trigger;
     if (trigger?.when !== when || unit === except || unit.health <= 0 || !player.board.includes(unit)) continue;
+    if (trigger.effect.type !== 'ifUnitDied' || state.unitDied) note(state, p, 'unit', unit.uid);
     resolveEffect(state, p, trigger.effect, undefined, unit);
   }
 }
@@ -234,6 +241,7 @@ function startTurn(state: GameState): void {
   drawCard(state, state.active);
   if (landEffect) {
     log(state, state.active, `used ${ground.name} instead of gaining mana`);
+    note(state, state.active, 'land');
     resolveEffect(state, state.active, landEffect, undefined);
   }
   fire(state, state.active, 'turnStart');
@@ -294,6 +302,7 @@ export function handBonus(player: PlayerState, index: number): KeptBonus | undef
 function rewardReturn(state: GameState, p: PlayerId, unit: Unit): void {
   const passive = hero(state.players[p].heroId).ability;
   if (passive.kind !== 'returnBuff') return;
+  note(state, p, 'passive', unit.uid);
   growForGood(unit, passive);
   resolveEffect(state, p, { type: 'healHero', amount: passive.heal }, undefined);
 }
@@ -381,7 +390,10 @@ function springTrap(state: GameState, owner: PlayerId, when: TrapRule['when']): 
   state.sprung = [...state.sprung, { player: owner, cardId: def.id }];
   log(state, owner, `sprang ${def.name}`);
   const passive = hero(player.heroId).ability;
-  if (passive.kind === 'trapDraw') for (let i = 0; i < passive.amount; i++) drawCard(state, owner);
+  if (passive.kind === 'trapDraw') {
+    note(state, owner, 'passive');
+    for (let i = 0; i < passive.amount; i++) drawCard(state, owner);
+  }
   return def.trap ?? null;
 }
 
@@ -431,6 +443,7 @@ function settle(state: GameState): void {
         const passive = hero(player.heroId).ability;
         if (passive.kind === 'deathDrain' && !player.passiveUsed) {
           player.passiveUsed = true;
+          note(state, p, 'passive', unit.uid);
           resolveEffect(state, p, { type: 'drain', amount: passive.amount }, undefined);
         }
         if (springTrap(state, p, 'friendlyDeath')?.do === 'revive') {
@@ -667,7 +680,10 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
       const gained = Math.min(MAX_MANA - player.maxMana, effect.amount);
       player.maxMana += gained;
       const passive = hero(player.heroId).ability;
-      if (passive.kind === 'manaHeal' && gained > 0) resolveEffect(state, p, { type: 'healHero', amount: gained * passive.amount }, undefined);
+      if (passive.kind === 'manaHeal' && gained > 0) {
+        note(state, p, 'passive');
+        resolveEffect(state, p, { type: 'healHero', amount: gained * passive.amount }, undefined);
+      }
       for (let i = 0; i < gained; i++) fire(state, p, 'mana');
       return;
     }
@@ -895,6 +911,7 @@ export function applyAction(state: GameState, action: Action): GameState {
   if (state.winner !== null) throw new Error('The match is over');
   state.fights = [];
   state.sprung = [];
+  state.fired = [];
 
   if (action.type === 'mulligan') {
     if (state.phase !== 'mulligan') throw new Error('The opening hands are settled');
@@ -915,6 +932,7 @@ export function applyAction(state: GameState, action: Action): GameState {
         const ability = hero(state.players[side].heroId).ability;
         if (ability.kind !== 'opening') continue;
         log(state, side, `opened with ${ability.name}`);
+        note(state, side, 'passive');
         resolveEffect(state, side, ability.effect, undefined);
       }
       settle(state);
@@ -1000,7 +1018,9 @@ export function applyAction(state: GameState, action: Action): GameState {
       player.tally[def.type] += 1;
       const comboPayoff = (): void => {
         const passive = hero(player.heroId).ability;
-        if (combo && passive.kind === 'combo' && passive.effect) resolveEffect(state, p, passive.effect, undefined);
+        if (!combo || passive.kind !== 'combo') return;
+        note(state, p, 'passive');
+        if (passive.effect) resolveEffect(state, p, passive.effect, undefined);
       };
 
       if (def.type === 'unit') {
@@ -1105,6 +1125,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       }
       const passive = hero(player.heroId).ability;
       if (passive.kind === 'wideAttack' && attackers.length >= passive.units) {
+        note(state, p, 'passive');
         for (const unit of attackers) unit.tempAttack += passive.attack;
       }
 
@@ -1132,7 +1153,10 @@ export function applyAction(state: GameState, action: Action): GameState {
       settle(state);
       if (state.winner !== null) return state;
       const passive = hero(player.heroId).ability;
-      if (passive.kind === 'attackBurn' && state.attacked) foeSide.health -= passive.amount;
+      if (passive.kind === 'attackBurn' && state.attacked) {
+        note(state, p, 'passive');
+        foeSide.health -= passive.amount;
+      }
       for (const unit of player.board) {
         unit.tempAttack = 0;
         if (unit.stunTurns > 0) unit.stunTurns -= 1;

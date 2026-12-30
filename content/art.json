@@ -221,9 +221,21 @@
     "blue": "big-wave",
     "white": "sun",
     "black": "skull-crossed-bones",
-    "draw": "scales"
+    "draw": "scales",
+    "claws": "claw-slashes",
+    "bite": "carnivore-mouth",
+    "blood": "drop",
+    "soul": "soul"
   },
   "powers": {
+    "beatrice": "campfire",
+    "sylvie": "vines",
+    "tide-seer": "third-eye",
+    "dawn-marshal": "rally-the-troops",
+    "grave-warden": "soul-vessel",
+    "eddy-savant": "whirlwind",
+    "levy-captain": "trumpet-flag",
+    "ophelia": "candles",
     "ash-marksman": "bullseye",
     "rosalind": "sprout",
     "pyre-reaver": "bleeding-heart",

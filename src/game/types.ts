@@ -324,6 +324,13 @@ export interface Fight {
   health: [number, number];
 }
 
+/** A hero's passive (with the unit it was about, if one), the turn's land, or a unit that answered something (`uid`). */
+export interface Fired {
+  player: PlayerId;
+  by: 'passive' | 'land' | 'unit';
+  uid?: number;
+}
+
 export interface GameState {
   players: [PlayerState, PlayerState];
   /** Whose turn it is. The player who must act next is decider(state), which differs while blocking. */
@@ -345,6 +352,8 @@ export interface GameState {
   fights: Fight[];
   /** The traps that sprang in the last action, in order. */
   sprung: { player: PlayerId; cardId: string }[];
+  /** What happened by itself in the last action, in order, so a screen can show where it came from. */
+  fired: Fired[];
   rng: number;
   nextUid: number;
   log: LogEntry[];

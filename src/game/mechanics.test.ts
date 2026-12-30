@@ -543,3 +543,37 @@ describe('saving', () => {
     expect(readBackup('')).toBeNull();
   });
 });
+
+describe('what happened by itself', () => {
+  const start = (heroId: string): GameState => {
+    const state = newGame(['black-barrow', 'red-rush']);
+    const me = state.players[state.active];
+    Object.assign(me, { heroId, mana: 9, maxMana: 9, board: [], traps: [] });
+    Object.assign(state.players[foeOf(state)], { board: [], traps: [], landId: 'open-ground' });
+    return state;
+  };
+
+  it('is noted for a screen to show, and forgotten with the next action', () => {
+    const state = start('beatrice');
+    const p = state.active;
+    state.attacked = true;
+    applyAction(state, { type: 'end' });
+    expect(state.fired).toEqual([{ player: p, by: 'passive' }]);
+    applyAction(state, { type: 'end' });
+    expect(state.fired).toEqual([]);
+  });
+
+  it('names the unit a passive was about, and the unit that answered', () => {
+    const state = start('grave-warden');
+    const p = state.active;
+    const dead = addUnit(state, p, 'grave-rat');
+    dead.keywords = [];
+    dead.health = 0;
+    const chanter = addUnit(state, p, 'cinder-chanter');
+    state.players[p].hand = ['quick-study'];
+    applyAction(state, { type: 'play', handIndex: 0 });
+    expect(state.fired).toEqual([{ player: p, by: 'unit', uid: chanter.uid }, { player: p, by: 'passive', uid: dead.uid }]);
+    const seen = viewFor(state, foeOf(state)).fired;
+    expect(seen.map((f) => f.player)).toEqual([1, 1]);
+  });
+});

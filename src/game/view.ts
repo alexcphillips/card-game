@@ -43,6 +43,8 @@ export function viewFor(state: GameState, me: PlayerId): GameState {
     rng: 0,
     fights: state.fights.map((f) => ({ ...f, health: [f.health[me], f.health[foe]] })),
     sprung: state.sprung.map((t) => ({ ...t, player: seat(t.player, me) })),
+    // A match begun before this was kept has none until its next action.
+    fired: (state.fired ?? []).map((f) => ({ ...f, player: seat(f.player, me) })),
     log: logFor(state.log, me),
   };
 }

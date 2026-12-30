@@ -16,7 +16,7 @@ export const calm = (): boolean => less.matches;
 export const middleOf = (p: Place): { x: number; y: number } => ({ x: p.left + p.width / 2, y: p.top + p.height / 2 });
 
 /** The back of a card, laid over its face until it turns. */
-const cover = (): string => `<span class="cover">${ui('play')}</span>`;
+export const cover = (): string => `<span class="cover">${ui('play')}</span>`;
 
 export interface Pose {
   x: number;
@@ -149,13 +149,15 @@ export function putBack(held: Held | null, el: HTMLElement | null, to: Place | n
 }
 
 /** Deals a card into the hand from a pile (face down, turning on the way) or from where its face was already seen. */
-export function dealFrom(el: HTMLElement, from: Place, to: Place, order: number, faceDown: boolean): void {
+export function dealFrom(el: HTMLElement, from: Place, to: Place, order: number, faceDown: boolean, wait = 0): void {
   if (calm()) {
     el.animate([{ opacity: 0 }, { opacity: 1 }], 200);
     return;
   }
-  const delay = order * 90;
+  const delay = wait + order * 90;
   const small = Math.min(1, from.width / to.width);
+  // Until it leaves the pile it is one of the pile's cards.
+  if (wait > 0) el.animate([{ opacity: 0 }, { opacity: 0 }], delay);
   el.animate([{ translate: apart(from, to), scale: small }, { translate: '0px 0px', scale: 1 }], { duration: 420, delay, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' });
   if (faceDown) {
     const face = el.querySelector<HTMLElement>('.face-in');
@@ -164,19 +166,25 @@ export function dealFrom(el: HTMLElement, from: Place, to: Place, order: number,
   }
 }
 
-/** Something runs at what it hits and comes back. `hitAt` is when it gets there. */
-export const HIT_AT = 200;
-export function strike(el: HTMLElement, from: Place, at: Place, delay = 0): void {
+/** When a unit that runs at something gets there. */
+export const HIT_AT = 300;
+/** A unit draws back, runs at what it hits, stops for a moment against it and comes back. Two units that fight meet halfway, edge to edge. */
+export function strike(el: HTMLElement, from: Place, at: Place, delay = 0, halfway = false): void {
   if (calm()) return;
   const [a, b] = [middleOf(from), middleOf(at)];
-  const reach = `${(b.x - a.x) * 0.72}px ${(b.y - a.y) * 0.72}px`;
+  const far = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const share = halfway ? Math.max(0.12, 0.5 - (from.height * 0.42) / far) : 0.72;
+  const by = (part: number): string => `${(b.x - a.x) * part}px ${(b.y - a.y) * part}px`;
+  const back = -18 / far;
   el.animate(
     [
-      { translate: '0px 0px', zIndex: 6, easing: 'cubic-bezier(.6,0,1,.6)' },
-      { translate: reach, zIndex: 6, offset: 0.36, easing: 'cubic-bezier(.2,.7,.3,1)' },
+      { translate: '0px 0px', zIndex: 6, easing: 'ease-out' },
+      { translate: by(back), zIndex: 6, offset: 0.24, easing: 'cubic-bezier(.7,0,1,.7)' },
+      { translate: by(share), zIndex: 6, offset: 0.5 },
+      { translate: by(share * 0.96), zIndex: 6, offset: 0.6, easing: 'cubic-bezier(.3,0,.3,1)' },
       { translate: '0px 0px', zIndex: 6 },
     ],
-    { duration: HIT_AT / 0.36, delay, composite: 'add' },
+    { duration: HIT_AT / 0.5, delay, composite: 'add' },
   );
 }
 

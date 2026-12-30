@@ -46,7 +46,7 @@ export const MATCH_GOLD: Record<Level, { win: number; draw: number; loss: number
   normal: { win: 50, draw: 30, loss: 20 },
   hard: { win: 80, draw: 40, loss: 20 },
 };
-export const STARTING_GOLD = 200;
+export const STARTING_GOLD = 700;
 /** A new player owns the cards of these ready-made decks. */
 export const STARTER_DECKS = ['red-rush', 'green-growth'];
 

@@ -94,7 +94,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 ## Lands
 - **A deck brings one land, and every land is free to all.** It is a choice about how to play and not something to collect.
 - **A land's effect replaces that turn's new mana and stops once mana is full.** The player gives up growth for it, so it is a trade and never a bonus on top.
-- **A land starts working only after the first few turns**, so bad luck can't stop a hand from being played.
+- **A land starts working only once the middle of the game is reached.** Until then every turn gives its mana, because a turn of mana missed early costs far more than any land's effect gives back, and decks of large units feel it most.
 
 ## The opponent
 - **A harder opponent thinks better; it never gets extra health, cards or mana, and never sees what a player couldn't.** Everything hidden is shuffled in the copy of the match it thinks with.
@@ -108,6 +108,10 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **The battlefield holds units and nothing else**, and a unit shows its picture, attack, health and keyword marks. A status that stops it from attacking or blocking is written across it, because that changes the decision at once. Its name and rules are a tap away. A small screen has room for what a decision needs and not for what is only good to know.
 - **A match is told one event at a time.** A banner is read first, then each fight is shown by itself, and numbers wait for their blow. Fast means few steps for the player, not quick animations: several things at once can't be followed. What the opponent did stays written in the middle until the player acts.
 - **A tapped card is read where it lies**, enlarged, and the box between the two sides says only what its terms mean. The box leaves the hand and every unit's numbers in view, since those are what the player is comparing.
+- **An effect is seen to travel from its cause to what it changes**, in the color of the card behind it, and the number changes when it arrives. A price is shown before what it pays for: the unit is torn apart and then its blood flies out, or the card is swallowed and then the new one is drawn. Otherwise the player sees numbers change and has to work out why.
+- **What happens by itself says who did it.** A passive shows its picture and name over its hero before it acts, a land or a unit swells or sends its effect from where it stands. Nobody pressed anything, so without that the player can't tell a passive from a card.
+- **A turn's end is over before the next turn is announced.** What the end set off belongs to the player whose turn it was.
+- **How a unit goes tells why it went.** One beaten in a fight or by damage breaks; one given up withers; one sent back to a hand is only lifted away.
 - **Feedback never blocks a tap**, and it keeps to fades when the device asks for less motion.
 
 ## Playing friends
@@ -130,7 +134,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **A missed day costs nothing.** There are no streaks.
 
 ## Owning cards
-- **One hero of each color is free, with that color's simplest ability; the rest cost gold.** A new player can try every color before spending anything, and learns a color before its variations. Two-color heroes cost the most, since they are the hardest to play well. Opponents use every hero, so a locked one is met before it is bought.
+- **One hero of each color is free, with that color's simplest ability; the rest cost gold.** A new player can try every color before spending anything, and learns a color before its variations. Every other hero costs the same, and a new player starts with enough for one, so the first is picked for how they play and not for what they cost. Opponents use every hero, so a locked one is met before it is bought.
 - **An unlocked hero's ready-made deck is always playable; card ownership limits only what the builder can use.** A new player has to be able to play, and earn, before owning anything, and the ready-made decks are also the opponents.
 - **Every match pays, a loss included.** Gold buys most of a player's cards, so a losing streak must still move the collection forward.
 - **Gold is earned by playing and nothing else.** There is no purchase of gold or packs with money.

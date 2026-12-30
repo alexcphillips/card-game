@@ -66,6 +66,8 @@ let blockFrom: number | null = null;
 const mulliganPick = new Set<number>();
 /** What just happened, told in the middle of the table until the player does something. */
 let news: LogEntry[] = [];
+/** Lines already on the screen: only a new one fades in. */
+const newsSeen = new WeakSet<LogEntry>();
 
 /** A match against a friend, which the server plays: this screen sends what the player does and shows what comes back. */
 interface FriendMatch {
@@ -932,7 +934,11 @@ const HINT_TURNS = 6;
 
 /** The last things that happened, in the middle of the table. */
 const renderNews = (): string =>
-  news.map((e) => `<span class="${e.player === ME ? 'me' : ''}"><b>${e.player === ME ? 'You' : esc(foeName())}</b> ${esc(e.text)}</span>`).join('');
+  news.map((e) => {
+    const fresh = !newsSeen.has(e);
+    newsSeen.add(e);
+    return `<span class="${e.player === ME ? 'me' : ''} ${fresh ? 'fresh' : ''}"><b>${e.player === ME ? 'You' : esc(foeName())}</b> ${esc(e.text)}</span>`;
+  }).join('');
 
 /** What the player has to decide, in the middle of the table. Nothing when the table says it already. */
 function promptText(): string {

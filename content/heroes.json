@@ -80,7 +80,7 @@
     "faction": "red",
     "secondFaction": "black",
     "health": 21,
-    "price": 1000,
+    "price": 700,
     "ability": {"name": "Blood Price", "kind": "power", "cost": 1, "effect": {"type": "sacrifice", "target": "friendlyUnit", "then": {"type": "damageHero", "amount": 2}}}
   },
   {
@@ -89,7 +89,7 @@
     "faction": "green",
     "secondFaction": "white",
     "health": 20,
-    "price": 1000,
+    "price": 700,
     "ability": {"name": "Call the Flock", "kind": "power", "cost": 3, "effect": {"type": "summon", "cardId": "recruit", "count": 1}}
   }
 ]

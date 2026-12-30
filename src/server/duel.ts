@@ -10,7 +10,7 @@ import type { RoomEvent, RoomState } from '../online/protocol';
 /** An attacker gets at least this long after the blocks, however little was left of the turn. */
 const AFTER_BLOCK_MS = 10_000;
 /** What an action takes to be shown (match.ts and fx.ts). A clock starts once its player has seen what came before. */
-const SHOW = { play: 3000, other: 1200, fight: 620, trap: 2000 };
+const SHOW = { play: 3000, other: 1200, fight: 620, trap: 2000, fired: 600 };
 const SHOW_MAX = 20_000;
 
 export interface DuelSave {
@@ -94,7 +94,7 @@ function apply(duel: DuelSave, p: PlayerId, action: Action, now: number): Outbox
   const cardId = action.type === 'play' ? old.players[p].hand[action.handIndex] : undefined;
   // A trap being set or taken back is told to nobody, unless it was countered.
   const secret = action.type === 'disarm' || (cardId !== undefined && card(cardId).type === 'trap' && state.sprung.length === 0);
-  const showMs = (action.type === 'play' ? SHOW.play : SHOW.other) + state.fights.length * SHOW.fight + state.sprung.length * SHOW.trap;
+  const showMs = (action.type === 'play' ? SHOW.play : SHOW.other) + state.fights.length * SHOW.fight + state.sprung.length * SHOW.trap + state.fired.length * SHOW.fired;
   for (const to of [0, 1] as const) if (to !== p && !secret) duel.shownUntil[to] = Math.min(Math.max(now, duel.shownUntil[to]) + showMs, now + SHOW_MAX);
   if (state.fights.length > 0) duel.shownUntil[p] = now + showMs;
   setClock(duel, old, now);
@@ -144,6 +144,6 @@ export function timeUp(duel: DuelSave, now: number): Outbox {
 /** Gives the match to the other player. */
 export function concede(duel: DuelSave, p: PlayerId, now: number): Outbox {
   if (duel.state.winner !== null) return [];
-  duel.state = { ...duel.state, winner: other(p), fights: [], sprung: [] };
+  duel.state = { ...duel.state, winner: other(p), fights: [], sprung: [], fired: [] };
   return ([0, 1] as const).map((to) => ({ to, message: stateFor(duel, to, true, now) }));
 }
