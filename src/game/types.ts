@@ -18,7 +18,8 @@ export type Keyword =
   | 'cantBlock';
 
 export type Effect =
-  | { type: 'damage'; amount: number; target: 'enemy' | 'enemyUnit' }
+  /** `splash` is dealt to every other enemy, the hero too. */
+  | { type: 'damage'; amount: number; splash?: number; target: 'enemy' | 'enemyUnit' }
   | { type: 'damageHero'; amount: number }
   /** Damage to every enemy unit. */
   | { type: 'damageUnits'; amount: number }
@@ -137,7 +138,7 @@ export type TrapRule =
   | { when: 'friendlyDeath'; do: 'revive' };
 
 /** What sort of creature a unit is, for cards that care. */
-export type UnitKind = 'beast' | 'zombie' | 'elf-soldier';
+export type UnitKind = 'beast' | 'zombie' | 'elf-soldier' | 'fire-elemental';
 
 export type CardType = 'unit' | 'spell' | 'trap' | 'artifact';
 

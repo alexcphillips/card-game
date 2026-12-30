@@ -94,11 +94,11 @@ describe('content', () => {
       expect(signatures.filter((def) => def.signature === h.id).length, h.id).toBe(3);
     }
     for (const def of signatures) expect(colorsOf(hero(def.signature!)), def.id).toEqual(colorsOf(def));
-    const breaks = (count: number) => deckBreaks(hero('ember-warlord'), [{ id: 'kindling-hound', count }], card);
+    const breaks = (count: number) => deckBreaks(hero('beatrice'), [{ id: 'kindling-hound', count }], card);
     expect(breaks(2).some((b) => b.includes('copies'))).toBe(false);
     expect(breaks(3)).toContain('kindling-hound has 3 copies, over 2');
     expect(deckBreaks(hero('sylvie'), [{ id: 'kindling-hound', count: 1 }], card)).toContain('kindling-hound is not green');
-    expect(deckTerms(card('kindling-hound')).map((t) => t.rule).join()).toContain('A card of Ember Warlord.');
+    expect(deckTerms(card('cinderkin')).map((t) => t.rule).join()).toContain('A card of Beatrice.');
   });
 
   it('finds every term in a rules text, each with its own meaning', () => {
@@ -150,7 +150,7 @@ describe('content', () => {
     expect(colorBreak('pyre-reaver', 'grave-rat')).toEqual([]);
     expect(colorBreak('pyre-reaver', 'cinder-leech')).toEqual([]);
     expect(colorBreak('pyre-reaver', 'tide-sprite')).toEqual(['tide-sprite is not red or black']);
-    expect(colorBreak('ember-warlord', 'cinder-leech')).toEqual(['cinder-leech needs a hero that is also black']);
+    expect(colorBreak('beatrice', 'cinder-leech')).toEqual(['cinder-leech needs a hero that is also black']);
     expect(colorBreak('grave-warden', 'cinder-leech')).toEqual(['cinder-leech needs a hero that is also red']);
     expect(colorBreak('orchard-warden', 'cinder-leech')).toEqual(['cinder-leech is not green or white']);
   });
@@ -776,7 +776,7 @@ describe('hero abilities that are not passives', () => {
   it('a unit that comes back from the graveyard is stronger for good, and heals the hero', () => {
     const state = newGame(['black-barrow', 'red-rush']);
     const player = state.players[state.active];
-    player.heroId = 'bone-speaker';
+    player.heroId = 'ophelia';
     player.health = 10;
     player.graveyard = ['grave-rat', 'barrow-giant'];
     play(state, 'unearth');
@@ -848,7 +848,7 @@ describe('hero abilities that are not passives', () => {
   it('doubles the attack of a unit that says so when it leaves the graveyard, not when Relentless returns it', () => {
     const def = card('bone-goliath');
     expect(effectsText(def)).toBe('After this leaves your graveyard, double its attack.');
-    for (const [heroId, bonus] of [['grave-warden', 0], ['bone-speaker', 1]] as const) {
+    for (const [heroId, bonus] of [['grave-warden', 0], ['ophelia', 1]] as const) {
       const state = newGame(['black-barrow', 'red-rush']);
       const player = state.players[state.active];
       player.heroId = heroId;
@@ -973,21 +973,21 @@ describe('cost changes', () => {
 describe('built decks', () => {
   it("offers a hero only the cards of its colors, and two-color cards only to a hero with both", () => {
     const ids = (heroId: string) => legalCards(hero(heroId)).map((def) => def.id);
-    expect(ids('ember-warlord')).toContain('spark');
-    expect(ids('ember-warlord')).not.toContain('grave-rat');
-    expect(ids('ember-warlord')).not.toContain('cinder-leech');
-    expect(ids('ember-warlord')).not.toContain('recruit');
-    expect(ids('ember-warlord')).toContain('tinder-scout'); // another red hero's signature card
+    expect(ids('beatrice')).toContain('spark');
+    expect(ids('beatrice')).not.toContain('grave-rat');
+    expect(ids('beatrice')).not.toContain('cinder-leech');
+    expect(ids('beatrice')).not.toContain('recruit');
+    expect(ids('beatrice')).toContain('tinder-scout'); // another red hero's signature card
     expect(ids('pyre-reaver')).toEqual(expect.arrayContaining(['spark', 'grave-rat', 'cinder-leech']));
     const costs = legalCards(hero('pyre-reaver')).map((def) => def.cost);
     expect(costs).toEqual([...costs].sort((a, b) => a - b));
   });
 
   it('starts a new deck from the hero\'s ready-made one, and keeps to the copy limit and the deck size', () => {
-    const built = newDeck(hero('ember-warlord'), []);
+    const built = newDeck(hero('beatrice'), []);
     expect(built.id).toBe('custom-1');
     expect(deckBreaks(hero(built.heroId), built.cards, card)).toEqual([]);
-    expect(newDeck(hero('ember-warlord'), [built]).id).toBe('custom-2');
+    expect(newDeck(hero('beatrice'), [built]).id).toBe('custom-2');
 
     expect(changeCount(built, 'spark', 1)).toBe(false); // two already, and the deck is full
     expect(changeCount(built, 'spark', -1)).toBe(true);
@@ -1018,7 +1018,7 @@ describe('built decks', () => {
     const saved = {
       version: SAVED_DECKS_VERSION,
       decks: [
-        { id: 'custom-1', name: '  ', heroId: 'ember-warlord', cards: [
+        { id: 'custom-1', name: '  ', heroId: 'beatrice', cards: [
           { id: 'spark', count: 2 },
           { id: 'spark', count: 1 }, // a repeat
           { id: 'grave-rat', count: 2 }, // not red
@@ -1027,13 +1027,13 @@ describe('built decks', () => {
           { id: 'recruit', count: 1 }, // a token
         ] },
         { id: 'custom-2', name: 'Gone', heroId: 'no-such-hero', cards: [] },
-        { id: 'red-rush', name: 'Shadows a ready-made deck', heroId: 'ember-warlord', cards: [] },
-        { id: 'custom-1', name: 'Same id again', heroId: 'ember-warlord', cards: [] },
+        { id: 'red-rush', name: 'Shadows a ready-made deck', heroId: 'beatrice', cards: [] },
+        { id: 'custom-1', name: 'Same id again', heroId: 'beatrice', cards: [] },
         'nonsense',
       ],
     };
     expect(parseSavedDecks(JSON.stringify(saved))).toEqual([
-      { id: 'custom-1', name: 'Ember Warlord deck', heroId: 'ember-warlord', blurb: '', landId: 'open-ground', cards: [{ id: 'spark', count: 2 }] },
+      { id: 'custom-1', name: 'Beatrice deck', heroId: 'beatrice', blurb: '', landId: 'open-ground', cards: [{ id: 'spark', count: 2 }] },
     ]);
     // A deck from before lands reads as one with the plain land.
     expect(parseSavedDecks(JSON.stringify({ ...saved, version: 1 }))[0]!.landId).toBe('open-ground');
@@ -1136,8 +1136,8 @@ describe('collection and packs', () => {
   });
 
   it('reads a profile from before shards and chests, keeping its heroes', () => {
-    const old = JSON.stringify({ version: 3, gold: 345, owned: { spark: 2 }, heroes: ['bone-speaker'], level: 'hard', goals: { day: '', list: [] } });
-    expect(parseProfile(old)).toMatchObject({ gold: 345, shards: 0, chestWins: 0, chests: 0, heroes: [...freeHeroes(), 'bone-speaker'] });
+    const old = JSON.stringify({ version: 3, gold: 345, owned: { spark: 2 }, heroes: ['grave-warden'], level: 'hard', goals: { day: '', list: [] } });
+    expect(parseProfile(old)).toMatchObject({ gold: 345, shards: 0, chestWins: 0, chests: 0, heroes: [...freeHeroes(), 'grave-warden'] });
     const odd = { version: PROFILE_VERSION, gold: 1, owned: {}, shards: -4, chestWins: 99, chests: 'two' };
     expect(parseProfile(JSON.stringify(odd))).toMatchObject({ shards: 0, chestWins: WINS_PER_CHEST - 1, chests: 0 });
   });
@@ -1155,15 +1155,18 @@ describe('collection and packs', () => {
     expect(profile.gold).toBe(10);
     expect(heroUnlocked(parseProfile(serializeProfile(profile)), 'ash-marksman')).toBe(true);
     profile.gold = 100_000;
-    for (const id of ['ash-marksman', 'ember-warlord', 'no-such-hero']) expect(canUnlock(profile, id), id).toBe(false);
+    for (const id of ['ash-marksman', 'beatrice', 'no-such-hero']) expect(canUnlock(profile, id), id).toBe(false);
   });
 
   it('keeps the heroes an older profile had built decks for', () => {
     const old = JSON.stringify({ version: 2, gold: 345, owned: { spark: 2 }, level: 'hard', goals: { day: '', list: [] } });
-    expect(parseProfile(old).heroes).toEqual(freeHeroes());
-    expect(parseProfile(old, ['bone-speaker', 'tide-seer'])).toMatchObject({ gold: 345, owned: { spark: 2 }, level: 'hard', heroes: [...freeHeroes(), 'bone-speaker'] });
+    // Grave Warden was free then, so he stays.
+    expect(parseProfile(old).heroes).toEqual([...freeHeroes(), 'grave-warden']);
+    expect(parseProfile(old, ['rosalind', 'tide-seer'])).toMatchObject({ gold: 345, owned: { spark: 2 }, level: 'hard', heroes: [...freeHeroes(), 'grave-warden', 'rosalind'] });
+    expect(newProfile().heroes).toContain('ophelia');
+    expect(newProfile().heroes).not.toContain('grave-warden');
     // From this version on, a deck alone unlocks nobody.
-    expect(parseProfile(serializeProfile(newProfile()), ['bone-speaker']).heroes).toEqual(freeHeroes());
+    expect(parseProfile(serializeProfile(newProfile()), ['rosalind']).heroes).toEqual(freeHeroes());
   });
 
   it('pays for a match whatever the result, and reads a profile back', () => {

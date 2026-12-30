@@ -1,7 +1,7 @@
 [
   {
-    "id": "ember-warlord",
-    "name": "Ember Warlord",
+    "id": "beatrice",
+    "name": "Beatrice",
     "faction": "red",
     "health": 20,
     "ability": {"name": "Kindling", "kind": "attackBurn", "amount": 1}
@@ -32,6 +32,7 @@
     "name": "Grave Warden",
     "faction": "black",
     "health": 20,
+    "price": 700,
     "ability": {"name": "Soul Tithe", "kind": "deathDrain", "amount": 1}
   },
   {
@@ -67,11 +68,10 @@
     "ability": {"name": "Nurture", "kind": "power", "cost": 2, "effect": {"type": "upgradeNext"}}
   },
   {
-    "id": "bone-speaker",
-    "name": "Barrow Caller",
+    "id": "ophelia",
+    "name": "Ophelia",
     "faction": "black",
     "health": 20,
-    "price": 700,
     "ability": {"name": "Last Rites", "kind": "returnBuff", "attack": 1, "health": 1, "heal": 1}
   },
   {

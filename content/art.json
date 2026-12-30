@@ -108,6 +108,8 @@
     "greenswell": "plant-watering",
     "sapwell-druid": "wizard-staff",
     "thirsting-oak": "holy-oak",
+    "cinderkin": "fire-silhouette",
+    "starburst-shot": "explosion-rays",
     "beastcall-arrow": "winged-arrow",
     "packsworn": "woman-elf-face",
     "ardensong": "pocket-bow",
@@ -148,7 +150,7 @@
     "the-hollow-queen": "queen-crown"
   },
   "heroes": {
-    "ember-warlord": "barbute",
+    "beatrice": "barbute",
     "sylvie": "deer-head",
     "tide-seer": "trident",
     "dawn-marshal": "sunrise",
@@ -157,7 +159,7 @@
     "ash-marksman": "crossbow",
     "levy-captain": "spears",
     "rosalind": "oak-leaf",
-    "bone-speaker": "raise-zombie",
+    "ophelia": "raise-zombie",
     "pyre-reaver": "scythe",
     "orchard-warden": "apple-core"
   },

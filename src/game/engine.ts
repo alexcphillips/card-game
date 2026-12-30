@@ -627,6 +627,10 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
     case 'damage':
       if (target?.kind === 'hero') state.players[target.player].health -= effect.amount;
       else if (targetUnit) damageUnit(targetUnit.unit, effect.amount);
+      if (effect.splash) {
+        if (target?.kind !== 'hero') foeSide.health -= effect.splash;
+        for (const unit of foeSide.board) if (unit !== targetUnit?.unit) damageUnit(unit, effect.splash);
+      }
       return;
     case 'damageHero':
       foeSide.health -= effect.amount;

@@ -13,7 +13,7 @@ const byId = <T extends { id: string }>(list: T[]): Record<string, T> =>
 export const CARDS = byId(cardsJson as unknown as CardDef[]);
 export const HEROES = byId(heroesJson as unknown as HeroDef[]);
 /** Hero ids that have changed, old to new. Saved profiles and decks may still hold the old one. */
-const RENAMED_HEROES: Record<string, string> = { 'thicket-shaper': 'rosalind', 'grove-keeper': 'sylvie', briony: 'sylvie', isaura: 'sylvie' };
+const RENAMED_HEROES: Record<string, string> = { 'ember-warlord': 'beatrice', 'bone-speaker': 'ophelia', 'thicket-shaper': 'rosalind', 'grove-keeper': 'sylvie', briony: 'sylvie', isaura: 'sylvie' };
 export const currentHeroId = (id: string): string => RENAMED_HEROES[id] ?? id;
 export const DECKS = byId(decksJson as unknown as DeckDef[]);
 
@@ -56,7 +56,7 @@ export function deck(id: string): DeckDef {
 
 export const TYPE_NAMES: Record<CardType, string> = { unit: 'Unit', spell: 'Spell', trap: 'Trap', artifact: 'Artifact' };
 
-export const KIND_NAMES: Record<UnitKind, string> = { beast: 'Beast', zombie: 'Zombie', 'elf-soldier': 'Elf Soldier' };
+export const KIND_NAMES: Record<UnitKind, string> = { beast: 'Beast', zombie: 'Zombie', 'elf-soldier': 'Elf Soldier', 'fire-elemental': 'Fire Elemental' };
 
 export const KEYWORD_NAMES: Record<Keyword, string> = {
   haste: 'Haste',
@@ -162,7 +162,7 @@ function tokens(cardId: string, count: number): string {
 export function effectText(effect: Effect, onUnit = false): string {
   switch (effect.type) {
     case 'damage':
-      return `Deal ${effect.amount} damage to ${effect.target === 'enemy' ? 'an enemy' : 'an enemy unit'}.`;
+      return `Deal ${effect.amount} damage to ${effect.target === 'enemy' ? 'an enemy' : 'an enemy unit'}${effect.splash ? ` and ${effect.splash} damage to each other enemy` : ''}.`;
     case 'damageHero':
       return `Deal ${effect.amount} damage to the enemy hero.`;
     case 'damageUnits':

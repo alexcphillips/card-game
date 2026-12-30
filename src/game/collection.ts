@@ -17,6 +17,8 @@ import type { CardDef, DeckDef, Rarity } from './types';
 export const PROFILE_VERSION = 4;
 /** The first version that says which heroes are unlocked. */
 const HEROES_SINCE = 3;
+/** Free in the versions before that, and priced since: a profile that old keeps them. */
+const ONCE_FREE = ['grave-warden'];
 const readable = (version: unknown): version is number => typeof version === 'number' && Number.isInteger(version) && version >= 1 && version <= PROFILE_VERSION;
 
 export const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'epic'];
@@ -260,7 +262,7 @@ export function parseProfile(text: string | null, deckHeroes: string[] = []): Pr
     kept[id] = Math.min(count, copyLimit(def));
     repaid += (Math.min(count, MAX_COPIES) - kept[id]) * DUPLICATE_SHARDS[def.rarity ?? 'common'];
   }
-  const had: unknown[] = version < HEROES_SINCE ? deckHeroes : Array.isArray(heroes) ? heroes : [];
+  const had: unknown[] = version < HEROES_SINCE ? [...ONCE_FREE, ...deckHeroes] : Array.isArray(heroes) ? heroes : [];
   return {
     gold: savedCount(gold),
     shards: savedCount(shards) + repaid,

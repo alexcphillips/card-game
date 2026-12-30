@@ -179,6 +179,22 @@ describe('healing for mana gained', () => {
   });
 });
 
+describe('damage that splashes', () => {
+  it('hits every enemy but the target for less, the hero and warded units too', () => {
+    const cast = (aim: 'unit' | 'hero') => {
+      const state = newGame(['red-rush', 'green-growth']);
+      if (state.active !== 0) applyAction(state, { type: 'end' });
+      const mine = addUnit(state, 0, 'elder-stag');
+      const units = [addUnit(state, 1, 'elder-stag'), addUnit(state, 1, 'thirsting-oak'), addUnit(state, 1, 'elder-stag')];
+      const was = [state.players[1].health, ...units.map((u) => u.health), mine.health];
+      play(state, 'starburst-shot', aim === 'hero' ? { kind: 'hero', player: 1 } : at(units[0]!));
+      return [state.players[1].health, ...units.map((u) => u.health), mine.health].map((h, i) => was[i]! - h);
+    };
+    expect(cast('unit')).toEqual([1, 3, 1, 1, 0]);
+    expect(cast('hero')).toEqual([3, 1, 1, 1, 0]);
+  });
+});
+
 describe('cards for extra mana', () => {
   it('draws for mana a card gains, not for the turn\'s, and not at the most mana', () => {
     const state = newGame(['green-growth', 'green-growth']);
@@ -214,11 +230,12 @@ describe('cards for extra mana', () => {
 
 describe('a hero whose id changed', () => {
   it('stays unlocked and keeps its decks', () => {
-    const old = (text: string): string => text.replaceAll('rosalind', 'thicket-shaper');
+    const old = (text: string): string => text.replaceAll('rosalind', 'thicket-shaper').replaceAll('ophelia', 'bone-speaker');
     const profile = newProfile();
     profile.heroes.push('rosalind');
     expect(parseProfile(old(serializeProfile(profile))).heroes).toEqual(profile.heroes);
     expect(parseProfile(serializeProfile(newProfile()).replaceAll('sylvie', 'grove-keeper')).heroes).toEqual(newProfile().heroes);
+    expect(parseProfile(serializeProfile(newProfile()).replaceAll('beatrice', 'ember-warlord')).heroes).toEqual(newProfile().heroes);
     const built = newDeck(hero('rosalind'), []);
     expect(parseSavedDecks(old(serializeSavedDecks([built])))[0]).toMatchObject({ heroId: 'rosalind', cards: built.cards });
   });
@@ -432,7 +449,7 @@ describe('lands', () => {
       if (def.effect) expect('target' in def.effect, def.id).toBe(false);
     }
     for (const deck of Object.values(DECKS)) expect(landFits(hero(deck.heroId), LANDS[deck.landId]!), deck.id).toBe(true);
-    expect(landFits(HEROES['ember-warlord']!, LANDS['deep-grove']!)).toBe(false);
+    expect(landFits(HEROES['beatrice']!, LANDS['deep-grove']!)).toBe(false);
   });
 });
 
@@ -445,7 +462,7 @@ describe('legendary cards', () => {
       expect(colorBreaks(def), def.id).toEqual([]);
       expect(deckTerms(def).some((t) => t.rule === 'One copy in a deck.')).toBe(true);
     }
-    expect(deckBreaks(hero('ember-warlord'), [{ id: 'vashka-emberborn', count: 2 }], card)).toContain('vashka-emberborn has 2 copies, over 1');
+    expect(deckBreaks(hero('beatrice'), [{ id: 'vashka-emberborn', count: 2 }], card)).toContain('vashka-emberborn has 2 copies, over 1');
   });
 });
 
@@ -518,7 +535,7 @@ describe('saving', () => {
   it('moves a profile and decks in a backup, whatever the deck is called, and refuses a damaged one', () => {
     const profile = newProfile();
     profile.gold = 777;
-    const deck = { ...newDeck(hero('ember-warlord'), []), name: 'Größe 火' };
+    const deck = { ...newDeck(hero('beatrice'), []), name: 'Größe 火' };
     const code = makeBackup(profile, [deck]);
     expect(readBackup(` ${code.slice(0, 40)}\n${code.slice(40)} `)).toEqual({ profile, decks: [deck] });
     expect(readBackup(code.slice(0, -30))).toBeNull();

@@ -2,26 +2,27 @@
   {
     "id": "hard-red-rush",
     "name": "Red Rush",
-    "heroId": "ember-warlord",
+    "heroId": "beatrice",
     "landId": "smoking-ridge",
     "blurb": "Cheap, fast units and burn. Strongest early; win before the big cards land.",
     "cards": [
       {"id": "cinder-imp", "count": 2},
       {"id": "fuse-runner", "count": 2},
-      {"id": "ash-raider", "count": 1},
       {"id": "ember-brazier", "count": 2},
       {"id": "kiln-hound", "count": 2},
-      {"id": "rustbiter", "count": 1},
       {"id": "scorch", "count": 2},
       {"id": "tripwire-blast", "count": 2},
       {"id": "war-drummer", "count": 2},
       {"id": "blast-carrier", "count": 2},
       {"id": "kindling-hound", "count": 2},
-      {"id": "ember-volley", "count": 2},
+      {"id": "ember-volley", "count": 1},
       {"id": "pyre-dancer", "count": 2},
       {"id": "slag-brute", "count": 2},
-      {"id": "volley-master", "count": 2},
-      {"id": "magma-wyrm", "count": 2}
+      {"id": "volley-master", "count": 1},
+      {"id": "magma-wyrm", "count": 2},
+      {"id": "cinderkin", "count": 2},
+      {"id": "starburst-shot", "count": 1},
+      {"id": "warlords-banner", "count": 1}
     ]
   },
   {
@@ -239,7 +240,7 @@
   {
     "id": "hard-black-barrow",
     "name": "Black Barrow",
-    "heroId": "bone-speaker",
+    "heroId": "ophelia",
     "landId": "old-barrows",
     "blurb": "Fill your graveyard, then bring back the biggest thing in it.",
     "cards": [
