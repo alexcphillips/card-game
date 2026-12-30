@@ -12,6 +12,9 @@ const byId = <T extends { id: string }>(list: T[]): Record<string, T> =>
 
 export const CARDS = byId(cardsJson as unknown as CardDef[]);
 export const HEROES = byId(heroesJson as unknown as HeroDef[]);
+/** Hero ids that have changed, old to new. Saved profiles and decks may still hold the old one. */
+const RENAMED_HEROES: Record<string, string> = { 'thicket-shaper': 'rosalind', 'grove-keeper': 'sylvie', briony: 'sylvie', isaura: 'sylvie' };
+export const currentHeroId = (id: string): string => RENAMED_HEROES[id] ?? id;
 export const DECKS = byId(decksJson as unknown as DeckDef[]);
 
 /** The hard opponent's decks: a stronger version of each ready-made one, made by scripts/tune-decks.ts. */
@@ -53,7 +56,7 @@ export function deck(id: string): DeckDef {
 
 export const TYPE_NAMES: Record<CardType, string> = { unit: 'Unit', spell: 'Spell', trap: 'Trap', artifact: 'Artifact' };
 
-export const KIND_NAMES: Record<UnitKind, string> = { beast: 'Beast' };
+export const KIND_NAMES: Record<UnitKind, string> = { beast: 'Beast', zombie: 'Zombie', 'elf-soldier': 'Elf Soldier' };
 
 export const KEYWORD_NAMES: Record<Keyword, string> = {
   haste: 'Haste',
@@ -69,21 +72,80 @@ export const KEYWORD_NAMES: Record<Keyword, string> = {
   cantBlock: "Can't Block",
 };
 
-export const KEYWORD_RULES: Record<Keyword, string> = {
-  haste: 'Haste: can attack the turn it is played.',
-  flying: 'Flying: can be blocked only by units with Flying or Reach.',
-  reach: 'Reach: can block units with Flying.',
-  trample: 'Trample: damage beyond what kills its blocker hits the enemy hero.',
-  armor: 'Armor: the first damage it would take is prevented, then Armor is lost.',
-  ward: "Ward: can't be targeted by the opponent until your next turn.",
-  sneak: "Sneak: can't be blocked the first time it attacks, then Sneak is lost.",
-  drain: 'Drain: combat damage it deals also heals your hero.',
-  relentless: "Relentless: the first time it dies it returns to play with Can't Block.",
-  cantAttack: "Can't Attack.",
-  cantBlock: "Can't Block.",
+const KEYWORD_RULES: Record<Keyword, string> = {
+  haste: 'Can attack the turn it is played.',
+  flying: 'Can be blocked only by units with Flying or Reach.',
+  reach: 'Can block units with Flying.',
+  trample: 'Damage beyond what kills its blocker hits the enemy hero.',
+  armor: 'The first damage it would take is prevented, then Armor is lost.',
+  ward: "Can't be targeted by the opponent until your next turn.",
+  sneak: "Can't be blocked the first time it attacks, then Sneak is lost.",
+  drain: 'Combat damage it deals also heals your hero.',
+  relentless: "The first time it dies, it returns to play with Can't Block.",
+  cantAttack: 'This unit never attacks.',
+  cantBlock: 'This unit never blocks.',
 };
 
-export const STUN_RULE = "A stunned unit can't attack or block until the end of its owner's next turn.";
+/** What a term is about, which decides its color. `status` is something wrong with a unit. */
+export type TermGroup = 'attack' | 'guard' | 'heal' | 'status' | 'timing' | 'action';
+
+/** A word with a meaning of its own in the rules, and what it means. */
+export interface Term {
+  name: string;
+  rule: string;
+  group: TermGroup;
+}
+
+const KEYWORD_GROUPS: Record<Keyword, TermGroup> = {
+  haste: 'attack', trample: 'attack', sneak: 'attack', flying: 'guard', reach: 'guard', armor: 'guard', ward: 'guard', relentless: 'guard',
+  drain: 'heal', cantAttack: 'status', cantBlock: 'status',
+};
+
+export const keywordTerm = (k: Keyword): Term => ({ name: KEYWORD_NAMES[k], rule: KEYWORD_RULES[k], group: KEYWORD_GROUPS[k] });
+
+export const STUNNED: Term = { name: 'Stunned', rule: "Can't attack or block until the end of its owner's next turn.", group: 'status' };
+
+/** The other terms, by how the rules text writes them. Each is always written with a capital. */
+const WORDS: (Term & { find: string })[] = [
+  { name: 'Stun', find: 'Stun(?:ned)?', rule: STUNNED.rule, group: 'status' },
+  { name: 'Drain', find: 'Drain(?= \\d)', rule: 'Deal that much damage to the enemy hero, and heal yours by it.', group: 'heal' },
+  { name: 'Debut', find: 'Debut(?=:)', rule: 'Happens when the unit is played.', group: 'timing' },
+  { name: 'Attack', find: 'Attack(?=:)', rule: 'Happens each time the unit is sent to attack.', group: 'timing' },
+  { name: 'Finale', find: 'Finale(?=:)', rule: 'Happens when the unit is destroyed.', group: 'timing' },
+  { name: 'Mill', find: 'Mill', rule: "Discard that many cards from the top of the opponent's deck.", group: 'action' },
+  { name: 'Fight', find: 'Fights?', rule: 'Both units deal their attack to each other.', group: 'action' },
+  { name: 'Counter', find: 'Counter', rule: 'The card does nothing and is lost.', group: 'action' },
+  { name: 'Draft an upgrade', find: 'Draft an upgrade', rule: 'Pick one of three upgrades. It lasts.', group: 'action' },
+  { name: 'Draft', find: 'Draft', rule: 'Pick one of three random cards in your colors to add to your hand. Cards that draft are never offered.', group: 'action' },
+  { name: 'Transform', find: 'Transform', rule: 'The unit loses everything it had. Its Finale and the new Debut do not happen.', group: 'action' },
+];
+
+const TERMS: (Term & { find: string })[] = [
+  ...(Object.keys(KEYWORD_NAMES) as Keyword[]).map((k) => ({ ...keywordTerm(k), find: k === 'drain' ? 'Drain(?! \\d)' : KEYWORD_NAMES[k] })),
+  ...WORDS,
+];
+const FIND_TERM = new RegExp(TERMS.map((t) => `(\\b${t.find}\\b)`).join('|'), 'g');
+
+/** Rules text cut at its terms, for a screen to color them. */
+export function splitTerms(text: string): { text: string; term?: Term }[] {
+  const parts: { text: string; term?: Term }[] = [];
+  let at = 0;
+  for (const found of text.matchAll(FIND_TERM)) {
+    if (found.index > at) parts.push({ text: text.slice(at, found.index) });
+    parts.push({ text: found[0], term: TERMS[found.slice(1).findIndex((group) => group !== undefined)]! });
+    at = found.index + found[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at) });
+  return parts;
+}
+
+/** The terms a text uses, each once. */
+export function termsIn(text: string): Term[] {
+  const terms = splitTerms(text).flatMap((part) => part.term ?? []);
+  if (/costs \d+ less/.test(text)) terms.push({ name: 'Costs less', rule: 'A trap always keeps its cost.', group: 'action' });
+  if (/empty mana/.test(text)) terms.push({ name: 'Empty mana', rule: 'It fills at the start of your next turn.', group: 'action' });
+  return terms.filter((term, i) => terms.findIndex((t) => t.name === term.name) === i);
+}
 
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 const stats = (attack: number, health: number) => `${signed(attack)}/${signed(health)}`;
@@ -127,6 +189,8 @@ export function effectText(effect: Effect, onUnit = false): string {
       return `Your units get ${signed(effect.attack)} attack this turn.`;
     case 'gainMaxMana':
       return `Gain ${effect.amount} empty mana.`;
+    case 'spendAll':
+      return `Spend all your mana. Gets ${stats(effect.attack, effect.health)} for each mana spent.`;
     case 'tempMana':
       return `Gain ${effect.amount} mana this turn.`;
     case 'draw':
@@ -147,13 +211,13 @@ export function effectText(effect: Effect, onUnit = false): string {
       return `Destroy an enemy unit${limits.length ? ` with ${limits.join(' and ')}` : ''}.`;
     }
     case 'fight':
-      return onUnit ? 'Fights an enemy unit.' : 'Your strongest unit fights an enemy unit.';
+      return onUnit ? 'Fights an enemy unit.' : 'Your strongest unit Fights an enemy unit.';
     case 'summon':
       return `Summon ${tokens(effect.cardId, effect.count)}.`;
     case 'addCard':
       return `Add ${tokens(effect.cardId, effect.count)} to your hand.`;
     case 'raise':
-      return 'Summon the strongest unit from your graveyard.';
+      return `Summon the strongest ${effect.other ? 'other ' : ''}unit from your graveyard.`;
     case 'sacrifice':
       return `Destroy one of your units: ${effectText(effect.then)}`;
     case 'discard':
@@ -174,6 +238,10 @@ export function effectText(effect: Effect, onUnit = false): string {
       return 'Draft an upgrade for one of your units.';
     case 'upgradeSelf':
       return 'Draft an upgrade for this unit.';
+    case 'drawUpgraded':
+      return 'Draw a unit from your deck. Draft an upgrade for it.';
+    case 'upgradeNext':
+      return 'Draft an upgrade for the next unit you play. You can keep only one at a time.';
     case 'destroyAll':
       return `Destroy every unit with ${effect.minAttack} attack or more, yours too.`;
     case 'changeAll':
@@ -186,7 +254,8 @@ export function effectText(effect: Effect, onUnit = false): string {
       return `Add a random ${KIND_NAMES[effect.kind]} to your hand.`;
     case 'ifUnitDied': {
       const then = effectText(effect.then, onUnit);
-      return `If a unit died this turn, ${then[0]!.toLowerCase()}${then.slice(1)}`;
+      // A term keeps its capital in the middle of a sentence.
+      return `If a unit died this turn, ${splitTerms(then)[0]?.term ? then : then[0]!.toLowerCase() + then.slice(1)}`;
     }
   }
 }
@@ -194,7 +263,7 @@ export function effectText(effect: Effect, onUnit = false): string {
 export function trapText(rule: TrapRule): string {
   switch (rule.do) {
     case 'counter':
-      return 'When your opponent plays a spell, trap or artifact, counter it.';
+      return 'When your opponent plays a spell, trap or artifact, Counter it.';
     case 'damageAttackers':
       return `When your opponent attacks, deal ${rule.amount} damage to each attacking unit.`;
     case 'destroyStrongest':
@@ -202,12 +271,12 @@ export function trapText(rule: TrapRule): string {
     case 'summon':
       return `${rule.when === 'enemyAttack' ? 'When your opponent attacks' : "At the end of your opponent's turn"}, summon ${tokens(rule.cardId, 1)}.`;
     case 'stun':
-      return 'When your opponent plays a unit, stun it.';
+      return 'When your opponent plays a unit, Stun it.';
     case 'weaken':
       return `When your opponent plays a unit, give it ${stats(rule.attack, rule.health)}.`;
     case 'buff': {
       const gives = [rule.attack !== 0 || rule.health !== 0 ? stats(rule.attack, rule.health) : '', keywordList(rule.keywords)];
-      return `Before one of your units fights, give it ${gives.filter(Boolean).join(' and ')}.`;
+      return `Before one of your units blocks or is blocked, give it ${gives.filter(Boolean).join(' and ')}.`;
     }
     case 'revive':
       return 'When one of your units dies, summon it again.';
@@ -218,6 +287,8 @@ const TRIGGER_TEXT: Record<TriggerEvent, string> = {
   spell: 'After you play a spell',
   unit: 'After you play another unit',
   draw: 'After you draw a card',
+  mana: 'After you gain empty mana from anything but your land',
+  upgrade: 'After one of your units gets an upgrade, in play or in your hand',
   turnStart: 'At the start of your turn',
   turnEnd: 'At the end of your turn',
 };
@@ -237,14 +308,16 @@ export function abilityText(passive: Ability): string {
   switch (passive.kind) {
     case 'attackBurn':
       return `At the end of your turn, if you attacked, deal ${passive.amount} damage to the enemy hero.`;
-    case 'bigUnitBuff':
-      return `Units you play that cost ${passive.minCost} or more get ${stats(passive.attack, passive.health)}.`;
+    case 'manaHeal':
+      return `Whenever you gain empty mana from anything but your land, restore ${passive.amount} health to your hero.`;
     case 'trapDraw':
       return `When one of your traps springs, draw ${passive.amount === 1 ? 'a card' : `${passive.amount} cards`}.`;
     case 'wideAttack':
       return `When you attack with ${passive.units} or more units, they get ${signed(passive.attack)} attack this turn.`;
+    case 'returnBuff':
+      return `After you return a unit from a graveyard or with Relentless, give it ${stats(passive.attack, passive.health)} for the rest of the game and restore ${passive.heal} health to your hero.`;
     case 'deathDrain':
-      return `The first time one of your units dies each turn, drain ${passive.amount} from the enemy hero.`;
+      return `The first time one of your units dies each turn, Drain ${passive.amount} from the enemy hero.`;
     case 'opening':
       return `Before the game starts: ${effectText(passive.effect)}`;
     case 'power':
@@ -257,8 +330,11 @@ export function abilityText(passive: Ability): string {
   }
 }
 
-/** What a card does, without its keywords: Debut, Attack, Finale, trap, artifact or plain effect. */
-export function effectsText(def: CardDef): string {
+/**
+ * What a card does, without its keywords: Debut, Attack, Finale, trap, artifact or plain effect. `inPlay` leaves out
+ * what no longer matters on the table: a Debut that has happened, and the charges an artifact came with.
+ */
+export function effectsText(def: CardDef, inPlay = false): string {
   const parts: string[] = [];
   const onUnit = def.type === 'unit';
   const main = [def.effect, def.extra]
@@ -266,38 +342,32 @@ export function effectsText(def: CardDef): string {
     .map((e) => effectText(e, onUnit))
     .join(' ');
   if (def.trap) parts.push(trapText(def.trap));
-  else if (def.type === 'artifact') parts.push(`${def.charges} charges. Once a turn: ${main}`);
+  else if (def.type === 'artifact') parts.push(`${inPlay ? '' : `${def.charges} charges. `}Once a turn: ${main}`);
   else if (onUnit) {
-    if (main) parts.push(`Debut: ${main}`);
+    if (main && !inPlay) parts.push(`Debut: ${main}`);
   } else if (main) parts.push(main.replace('Your other units', 'Your units'));
   if (def.onAttack) parts.push(`Attack: ${effectText(def.onAttack, true)}`);
   if (def.finale) parts.push(`Finale: ${effectText(def.finale, true)}`);
+  if (def.onReturn) parts.push(`After this leaves your graveyard, ${def.onReturn.timesAttack === 2 ? 'double its attack' : `multiply its attack by ${def.onReturn.timesAttack}`}.`);
   if (def.trigger) parts.push(`${TRIGGER_TEXT[def.trigger.when]}: ${effectText(def.trigger.effect, true)}`);
   if (def.evolves) {
-    parts.push(`When you play another unit with ${def.evolves.maxHealth} health or less, transform it into a random ${KIND_NAMES[def.evolves.kind]}.`);
+    parts.push(`When you play another unit with ${def.evolves.maxHealth} health or less, Transform it into a random ${KIND_NAMES[def.evolves.kind]}.`);
   }
   return parts.join(' ');
 }
 
-/** The full rules text of a card: keyword rules, what it does, and reminders for the terms it uses. */
-export function cardText(def: CardDef): string {
-  const parts: string[] = (def.keywords ?? []).map((k) => KEYWORD_RULES[k]);
-  const text = effectsText(def);
-  if (text) parts.push(text);
-  if (/[Ss]tun/.test(text)) parts.push(`(${STUN_RULE})`);
-  if (text.includes('Mill')) parts.push("(Mill: discard that many cards from the top of the opponent's deck.)");
-  if (text.includes('Drain ')) parts.push('(Drain: deal that much damage to the enemy hero and heal yours by it.)');
-  if (text.includes('ights')) parts.push('(Units that fight deal their attack to each other.)');
-  if (text.includes('Debut:')) parts.push('(Debut happens when the unit is played.)');
-  if (text.includes('Attack:')) parts.push('(Attack happens each time the unit is sent to attack.)');
-  if (text.includes('Finale:')) parts.push('(Finale happens when the unit is destroyed.)');
-  if (text.includes('Draft an upgrade')) parts.push('(You pick one of three upgrades. An upgrade lasts.)');
-  else if (text.includes('Draft ')) parts.push('(Draft: pick one of three random cards in your colors to add to your hand. Cards that draft are never offered.)');
-  if (/[Tt]ransform/.test(text)) parts.push('(A transformed unit loses everything it had. Its Finale and the new Debut do not happen.)');
-  if (def.evolves) parts.push(`(The ${KIND_NAMES[def.evolves.kind]} is one in your colors, and comes after the Debut of the unit you played.)`);
-  if (/costs \d+ less/.test(text)) parts.push('(A trap always keeps its cost.)');
-  if (def.legendary) parts.push('(Legendary: one copy in a deck.)');
-  if (def.signature) parts.push(`(A signature card of ${hero(def.signature).name}.)`);
-  if (def.type === 'trap') parts.push('(A set trap is hidden and holds its mana back each turn until it springs.)');
-  return parts.join(' ');
+/** Every term a card uses, in the order it uses them. */
+export const cardTerms = (def: CardDef): Term[] => {
+  const terms = [...(def.keywords ?? []).map(keywordTerm), ...termsIn(effectsText(def))];
+  if (def.evolves) terms.push({ name: KIND_NAMES[def.evolves.kind], rule: 'One in your colors. It comes after the Debut of the unit you played.', group: 'action' });
+  if (def.type === 'trap') terms.push({ name: 'Trap', rule: 'Hidden once set. It holds its mana back each turn until it springs.', group: 'timing' });
+  return terms;
+};
+
+/** What matters about a card when building a deck, and not in a match. */
+export function deckTerms(def: CardDef): Term[] {
+  const terms: Term[] = [];
+  if (def.legendary) terms.push({ name: 'Legendary', rule: 'One copy in a deck.', group: 'timing' });
+  if (def.signature) terms.push({ name: 'Signature', rule: `A card of ${hero(def.signature).name}. Any hero of its colors can play it.`, group: 'timing' });
+  return terms;
 }

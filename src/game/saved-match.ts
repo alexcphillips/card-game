@@ -5,7 +5,7 @@ import { CARDS, HEROES, LANDS, UPGRADES } from './content';
 import type { GameState } from './types';
 
 /** Raised when what a match holds changes. A match saved in another version is dropped: it is one match, not progress. */
-export const SAVED_MATCH_VERSION = 1;
+export const SAVED_MATCH_VERSION = 2;
 
 export interface SavedMatch {
   state: GameState;
@@ -27,6 +27,8 @@ function known(state: GameState): boolean {
         [p.deck, p.hand, p.traps, p.graveyard].every(cards) &&
         cards(p.board.map((u) => u.cardId)) &&
         cards(p.artifacts.map((a) => a.cardId)) &&
+        (p.keptUpgrade === undefined || UPGRADES[p.keptUpgrade] !== undefined) &&
+        (p.lasting ?? []).every((b) => CARDS[b.cardId] !== undefined && (b.upgrade === undefined || UPGRADES[b.upgrade] !== undefined)) &&
         typeof p.tally.sprung === 'number',
     ) &&
     (state.draft?.kind === 'upgrade' ? drafted.every((id) => UPGRADES[id] !== undefined) : cards(drafted)) &&

@@ -23,7 +23,7 @@ export function renderBackup(): string {
     <div class="scroll" data-scroll="settings">
       <div class="panel stack">
         <h2>Back up your game</h2>
-        <p>Your cards, gold, goals and decks are saved in this browser only. Copy this code somewhere safe, or paste it on another device to carry on there.</p>
+        <p>Your cards, gold, shards, chests, goals and decks are saved to your account. You can also copy this code somewhere safe, or paste it on another device to carry on there.</p>
         <textarea class="code" readonly rows="3" aria-label="Your backup code">${esc(makeBackup(getProfile(), getDecks()))}</textarea>
         <button class="btn primary wide" data-act="bk-copy">Copy the code</button>
       </div>

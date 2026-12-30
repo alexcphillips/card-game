@@ -2,7 +2,7 @@
 // artifact, attack or block may be aimed at. Deterministic for a given seed.
 import { colorsOf } from './colors';
 import { CARDS, UPGRADES, card, deck, hero, land, upgrade } from './content';
-import type { Action, Block, CardDef, DeckDef, Effect, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, TriggerEvent, Unit } from './types';
+import type { Bonus, KeptBonus, Action, Block, CardDef, DeckDef, Effect, GameState, Keyword, PlayerId, PlayerState, Target, TrapRule, TriggerEvent, Unit, UpgradeDef } from './types';
 
 export const MAX_MANA = 10;
 export const MAX_BOARD = 5;
@@ -164,6 +164,8 @@ export function createGame(deckIds: [string | DeckDef, string | DeckDef], seed: 
     winner: null,
     rng: seed | 0,
     nextUid: 1,
+    fights: [],
+    sprung: [],
     log: [],
   };
   shuffle(state, state.players[0].deck);
@@ -270,6 +272,50 @@ function summon(state: GameState, p: PlayerId, cardId: string): Unit | null {
   return unit;
 }
 
+/** Gives a unit a bonus for the rest of the game. */
+function growForGood(unit: Unit, { attack, health }: Bonus): void {
+  changeUnit(unit, attack, health);
+  unit.lasting = { attack: (unit.lasting?.attack ?? 0) + attack, health: (unit.lasting?.health ?? 0) + health };
+}
+
+/** Keeps a unit's bonus with its card as it leaves the board. */
+function keepBonus(player: PlayerState, unit: Unit, zone: KeptBonus['zone']): void {
+  if (unit.lasting) player.lasting = [...(player.lasting ?? []), { cardId: unit.cardId, zone, ...unit.lasting }];
+}
+
+/** The bonus of a card in the hand. With fewer bonuses than copies, the copies held longest have them. */
+export function handBonus(player: PlayerState, index: number): KeptBonus | undefined {
+  const id = player.hand[index];
+  const copy = player.hand.slice(0, index).filter((other) => other === id).length;
+  return player.lasting?.filter((b) => b.zone === 'hand' && b.cardId === id)[copy];
+}
+
+/** The hero's reward for a unit that came back. */
+function rewardReturn(state: GameState, p: PlayerId, unit: Unit): void {
+  const passive = hero(state.players[p].heroId).ability;
+  if (passive.kind !== 'returnBuff') return;
+  growForGood(unit, passive);
+  resolveEffect(state, p, { type: 'healHero', amount: passive.heal }, undefined);
+}
+
+/** Brings a unit back from its owner's graveyard, where it was at `index`. */
+function returnUnit(state: GameState, p: PlayerId, index: number): Unit | null {
+  const player = state.players[p];
+  if (player.board.length >= MAX_BOARD) return null;
+  const unit = summon(state, p, player.graveyard.splice(index, 1)[0]!);
+  if (!unit) return null;
+  // Of several copies, the one that has grown the most comes back.
+  const kept = player.lasting ?? [];
+  const best = kept.filter((b) => b.zone === 'graveyard' && b.cardId === unit.cardId).sort((a, b) => b.attack + b.health - a.attack - a.health)[0];
+  if (best) {
+    player.lasting = kept.filter((b) => b !== best);
+    growForGood(unit, best);
+  }
+  rewardReturn(state, p, unit);
+  unit.attack *= card(unit.cardId).onReturn?.timesAttack ?? 1;
+  return unit;
+}
+
 /** Deals damage to a unit and returns how much got through (none if Armor took it). */
 function damageUnit(unit: Unit, amount: number): number {
   if (amount <= 0) return 0;
@@ -296,6 +342,7 @@ function transformUnit(unit: Unit, def: CardDef): void {
   unit.tempAttack = 0;
   unit.keywords = [...(def.keywords ?? [])];
   unit.stunTurns = 0;
+  delete unit.lasting;
   if (has(unit, 'haste')) unit.exhausted = false;
 }
 
@@ -330,6 +377,8 @@ function springTrap(state: GameState, owner: PlayerId, when: TrapRule['when']): 
   if (index < 0) return null;
   const def = card(player.traps.splice(index, 1)[0]!);
   player.tally.sprung += 1;
+  // Replaced and not pushed to, since a copy of the match shares it.
+  state.sprung = [...state.sprung, { player: owner, cardId: def.id }];
   log(state, owner, `sprang ${def.name}`);
   const passive = hero(player.heroId).ability;
   if (passive.kind === 'trapDraw') for (let i = 0; i < passive.amount; i++) drawCard(state, owner);
@@ -361,18 +410,22 @@ function settle(state: GameState): void {
         died = true;
         const def = card(unit.cardId);
         if (has(unit, 'relentless')) {
-          unit.attack = def.attack ?? 0;
-          unit.health = unit.maxHealth = def.health ?? 1;
+          unit.attack = (def.attack ?? 0) + (unit.lasting?.attack ?? 0);
+          unit.health = unit.maxHealth = (def.health ?? 1) + (unit.lasting?.health ?? 0);
           unit.tempAttack = 0;
           unit.keywords = [...(def.keywords ?? []).filter((k) => k !== 'relentless'), 'cantBlock'];
           unit.stunTurns = 0;
           unit.exhausted = true;
           log(state, p, `had ${def.name} return from death`);
+          rewardReturn(state, p, unit);
           continue;
         }
         player.board = player.board.filter((u) => u !== unit);
         state.unitDied = true;
-        if (!def.token) player.graveyard.push(def.id);
+        if (!def.token) {
+          player.graveyard.push(def.id);
+          keepBonus(player, unit, 'graveyard');
+        }
         log(state, p, `lost ${def.name}`);
         if (def.finale) resolveEffect(state, p, def.finale, undefined, unit);
         const passive = hero(player.heroId).ability;
@@ -380,7 +433,12 @@ function settle(state: GameState): void {
           player.passiveUsed = true;
           resolveEffect(state, p, { type: 'drain', amount: passive.amount }, undefined);
         }
-        if (springTrap(state, p, 'friendlyDeath')?.do === 'revive') summon(state, p, def.id);
+        if (springTrap(state, p, 'friendlyDeath')?.do === 'revive') {
+          // A token has no card to come back from the graveyard, so it is made anew.
+          const at = def.token ? -1 : player.graveyard.lastIndexOf(def.id);
+          if (at >= 0) returnUnit(state, p, at);
+          else summon(state, p, def.id);
+        }
       }
     }
     if (!died) break;
@@ -437,6 +495,9 @@ function cheapestUnitInHand(player: PlayerState): number {
   return best;
 }
 
+/** Where the unit nearest the top of the player's deck is, or -1 with none left. */
+const nextUnitInDeck = (player: PlayerState): number => player.deck.findLastIndex((id) => card(id).type === 'unit');
+
 const inMain = (state: GameState): boolean => state.winner === null && state.phase === 'main';
 
 /** Whether a spell's effect would do anything for this player right now. */
@@ -448,6 +509,9 @@ function spellUseful(state: GameState, p: PlayerId, effect: Effect | undefined):
   if (effect?.type === 'summon' || effect?.type === 'copyUnit' || effect?.type === 'steal') return player.board.length < MAX_BOARD;
   if (effect?.type === 'raise') return player.graveyard.length > 0 && player.board.length < MAX_BOARD;
   if (effect?.type === 'discard') return cheapestUnitInHand(player) >= 0;
+  if (effect?.type === 'gainMaxMana') return player.maxMana < MAX_MANA;
+  if (effect?.type === 'drawUpgraded') return player.deck.length > 0; // online, a player's own deck is hidden from their screen, so this can't ask for a unit
+  if (effect?.type === 'upgradeNext') return player.keptUpgrade === undefined;
   return true;
 }
 
@@ -536,16 +600,21 @@ export function blockersFor(state: GameState, attackerUid: number): Unit[] {
 const strongest = (units: Unit[]): Unit | undefined =>
   units.reduce<Unit | undefined>((best, u) => (!best || unitAttack(u) >= unitAttack(best) ? u : best), undefined);
 
-/** Stops the match for the player to pick one of three upgrades in their hero's colors for this unit. */
-function draftUpgrade(state: GameState, p: PlayerId, unit: Unit): void {
+/** Stops the match for the player to pick one of three upgrades in their hero's colors for this unit, for this card in their hand, or to keep for the next unit they play. */
+function draftUpgrade(state: GameState, p: PlayerId, unit: Unit | null, cardId?: string): void {
   const colors = colorsOf(hero(state.players[p].heroId));
   const pool = Object.values(UPGRADES)
     .filter((def) => colors.includes(def.faction))
     .map((def) => def.id);
   shuffle(state, pool);
   if (pool.length === 0) return;
-  state.draft = { kind: 'upgrade', options: pool.slice(0, DRAFT_OPTIONS), unit: unit.uid };
+  state.draft = { kind: 'upgrade', options: pool.slice(0, DRAFT_OPTIONS), unit: unit?.uid ?? null, ...(cardId === undefined ? {} : { cardId }) };
   state.phase = 'draft';
+}
+
+function giveUpgrade(state: GameState, p: PlayerId, unit: Unit, def: UpgradeDef): void {
+  changeUnit(unit, def.attack, def.health, def.keywords);
+  log(state, p, `gave ${card(unit.cardId).name} ${def.name}`);
 }
 
 /** `self` is the unit whose Debut, Attack or Finale this is, when there is one. */
@@ -590,9 +659,20 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
     case 'rally':
       for (const unit of player.board) unit.tempAttack += effect.attack;
       return;
-    case 'gainMaxMana':
-      player.maxMana = Math.min(MAX_MANA, player.maxMana + effect.amount);
+    case 'gainMaxMana': {
+      const gained = Math.min(MAX_MANA - player.maxMana, effect.amount);
+      player.maxMana += gained;
+      const passive = hero(player.heroId).ability;
+      if (passive.kind === 'manaHeal' && gained > 0) resolveEffect(state, p, { type: 'healHero', amount: gained * passive.amount }, undefined);
+      for (let i = 0; i < gained; i++) fire(state, p, 'mana');
       return;
+    }
+    case 'spendAll': {
+      const spent = spendable(player);
+      pay(player, spent);
+      if (self) changeUnit(self, effect.attack * spent, effect.health * spent);
+      return;
+    }
     case 'tempMana':
       player.mana += effect.amount;
       return;
@@ -614,8 +694,10 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
       owner.board = owner.board.filter((u) => u !== targetUnit.unit);
       const def = card(targetUnit.unit.cardId);
       if (def.token) return;
-      if (!handFull(owner)) owner.hand.push(def.id);
-      else log(state, targetUnit.owner, `had a full hand and lost ${def.name}`);
+      if (!handFull(owner)) {
+        owner.hand.push(def.id);
+        keepBonus(owner, targetUnit.unit, 'hand');
+      } else log(state, targetUnit.owner, `had a full hand and lost ${def.name}`);
       return;
     }
     case 'mill': {
@@ -640,12 +722,15 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
     case 'raise': {
       if (player.board.length >= MAX_BOARD) return;
       let best = -1;
+      // A unit is in the graveyard before its Finale happens, as the last of its copies there.
+      const own = effect.other && self ? player.graveyard.lastIndexOf(self.cardId) : -1;
       player.graveyard.forEach((id, i) => {
+        if (i === own) return;
         if (best < 0 || card(id).cost >= card(player.graveyard[best]!).cost) best = i;
       });
       if (best < 0) return;
-      const id = player.graveyard.splice(best, 1)[0]!;
-      summon(state, p, id);
+      const id = player.graveyard[best]!;
+      returnUnit(state, p, best);
       log(state, p, `raised ${card(id).name} from the graveyard`);
       return;
     }
@@ -663,6 +748,23 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
     case 'upgradeSelf':
       if (self && player.board.includes(self)) draftUpgrade(state, p, self);
       return;
+    case 'upgradeNext':
+      if (player.keptUpgrade === undefined) draftUpgrade(state, p, null);
+      return;
+    case 'drawUpgraded': {
+      const index = nextUnitInDeck(player);
+      if (handFull(player)) return;
+      if (index < 0) {
+        log(state, p, 'had no units left to draw');
+        return;
+      }
+      const id = player.deck.splice(index, 1)[0]!;
+      player.hand.push(id);
+      log(state, p, 'drew a unit');
+      fire(state, p, 'draw');
+      draftUpgrade(state, p, null, id);
+      return;
+    }
     case 'breakArtifact': {
       if (target?.kind !== 'artifact') return;
       const broken = foeSide.artifacts.find((a) => a.uid === target.uid);
@@ -711,6 +813,10 @@ function resolveEffect(state: GameState, p: PlayerId, effect: Effect, target: Ta
     case 'discard': {
       const index = cheapestUnitInHand(player);
       if (index < 0) return;
+      const bonus = handBonus(player, index);
+      // An upgrade doesn't outlast a unit's death, so it doesn't outlast this either.
+      if (bonus?.upgrade !== undefined) player.lasting = player.lasting!.filter((b) => b !== bonus);
+      else if (bonus) player.lasting = player.lasting!.map((b) => (b === bonus ? { ...b, zone: 'graveyard' } : b));
       const id = player.hand.splice(index, 1)[0]!;
       player.graveyard.push(id);
       log(state, p, `discarded ${card(id).name}`);
@@ -773,6 +879,7 @@ function resolveCombat(state: GameState, blocks: Block[]): void {
     }
     if (has(attacker, 'drain')) attackerSide.health += dealt;
     attacker.keywords = attacker.keywords.filter((k) => k !== 'sneak');
+    state.fights.push({ attacker: uid, blocker: blocker?.uid ?? null, health: [state.players[0].health, state.players[1].health] });
   }
   state.phase = 'main';
   state.combat = null;
@@ -782,6 +889,8 @@ function resolveCombat(state: GameState, blocks: Block[]): void {
 /** Applies one action for the player who must act (see decider), changing the state in place. Throws if it isn't legal. */
 export function applyAction(state: GameState, action: Action): GameState {
   if (state.winner !== null) throw new Error('The match is over');
+  state.fights = [];
+  state.sprung = [];
 
   if (action.type === 'mulligan') {
     if (state.phase !== 'mulligan') throw new Error('The opening hands are settled');
@@ -839,11 +948,25 @@ export function applyAction(state: GameState, action: Action): GameState {
     state.phase = 'main';
     if (draft.kind === 'upgrade') {
       const def = upgrade(id);
+      if (draft.cardId !== undefined) {
+        const { attack, health, keywords } = def;
+        const drafter = state.players[state.active];
+        drafter.lasting = [...(drafter.lasting ?? []), { cardId: draft.cardId, zone: 'hand', upgrade: id, attack, health, ...(keywords ? { keywords } : {}) }];
+        // The opponent can't know which unit it is until it is played.
+        log(state, state.active, 'gave it an upgrade');
+        fire(state, state.active, 'upgrade');
+        return state;
+      }
+      if (draft.unit === null) {
+        state.players[state.active].keptUpgrade = id;
+        log(state, state.active, `kept ${def.name} for the next unit`);
+        return state;
+      }
       // The unit may be gone by now: a trap can spring on it as it is played.
       const found = findUnit(state, draft.unit);
       if (!found) return state;
-      changeUnit(found.unit, def.attack, def.health, def.keywords);
-      log(state, state.active, `gave ${card(found.unit.cardId).name} ${def.name}`);
+      giveUpgrade(state, state.active, found.unit, def);
+      fire(state, state.active, 'upgrade');
       return state;
     }
     state.players[state.active].hand.push(id);
@@ -866,6 +989,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       const target = checkTarget(targeted, action.target, def.name);
       const combo = completesCombo(player, def);
       pay(player, costOf(player, def.id));
+      const bonus = handBonus(player, action.handIndex);
       player.hand.splice(action.handIndex, 1);
       if (def.type !== 'trap') player.discount = 0;
       player.played[def.type] += 1;
@@ -880,8 +1004,18 @@ export function applyAction(state: GameState, action: Action): GameState {
         comboPayoff();
         const unit = newUnit(state, def);
         player.board.push(unit);
-        const passive = hero(player.heroId).ability;
-        if (passive.kind === 'bigUnitBuff' && def.cost >= passive.minCost) changeUnit(unit, passive.attack, passive.health);
+        if (bonus) {
+          player.lasting = player.lasting!.filter((b) => b !== bonus);
+          // It got this one while in the hand, so nothing answers it again.
+          if (bonus.upgrade !== undefined) giveUpgrade(state, p, unit, upgrade(bonus.upgrade));
+          else growForGood(unit, bonus);
+        }
+        // Before the Debut, so a unit that fights as it arrives fights with it.
+        if (player.keptUpgrade !== undefined) {
+          giveUpgrade(state, p, unit, upgrade(player.keptUpgrade));
+          delete player.keptUpgrade;
+          fire(state, p, 'upgrade');
+        }
         if (def.effect) resolveEffect(state, p, def.effect, target, unit);
         if (def.extra) resolveEffect(state, p, def.extra, undefined, unit);
         evolvePlayed(state, p, unit);

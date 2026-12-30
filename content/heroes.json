@@ -7,11 +7,11 @@
     "ability": {"name": "Kindling", "kind": "attackBurn", "amount": 1}
   },
   {
-    "id": "grove-keeper",
-    "name": "Grove Keeper",
+    "id": "sylvie",
+    "name": "Sylvie",
     "faction": "green",
     "health": 20,
-    "ability": {"name": "Overgrowth", "kind": "bigUnitBuff", "minCost": 5, "attack": 1, "health": 1}
+    "ability": {"name": "Overgrowth", "kind": "manaHeal", "amount": 1}
   },
   {
     "id": "tide-seer",
@@ -36,9 +36,10 @@
   },
   {
     "id": "eddy-savant",
-    "name": "Eddy Savant",
+    "name": "Current Weaver",
     "faction": "blue",
     "health": 25,
+    "price": 700,
     "ability": {"name": "Slipstream", "kind": "combo", "types": ["spell", "artifact"], "every": 2, "discount": 1, "effect": {"type": "draw", "amount": 1}}
   },
   {
@@ -46,6 +47,7 @@
     "name": "Ash Marksman",
     "faction": "red",
     "health": 26,
+    "price": 700,
     "ability": {"name": "Sure Shot", "kind": "power", "cost": 2, "effect": {"type": "damage", "amount": 1, "target": "enemy"}}
   },
   {
@@ -53,21 +55,24 @@
     "name": "Levy Captain",
     "faction": "white",
     "health": 24,
+    "price": 700,
     "ability": {"name": "First Muster", "kind": "opening", "effect": {"type": "summon", "cardId": "recruit", "count": 1}}
   },
   {
-    "id": "thicket-shaper",
-    "name": "Thicket Shaper",
+    "id": "rosalind",
+    "name": "Rosalind",
     "faction": "green",
     "health": 20,
-    "ability": {"name": "Nurture", "kind": "power", "cost": 2, "effect": {"type": "buff", "attack": 1, "health": 1, "target": "friendlyUnit"}}
+    "price": 700,
+    "ability": {"name": "Nurture", "kind": "power", "cost": 2, "effect": {"type": "upgradeNext"}}
   },
   {
     "id": "bone-speaker",
-    "name": "Bone Speaker",
+    "name": "Barrow Caller",
     "faction": "black",
-    "health": 25,
-    "ability": {"name": "Last Rites", "kind": "power", "cost": 3, "effect": {"type": "raise"}}
+    "health": 20,
+    "price": 700,
+    "ability": {"name": "Last Rites", "kind": "returnBuff", "attack": 1, "health": 1, "heal": 1}
   },
   {
     "id": "pyre-reaver",
@@ -75,6 +80,7 @@
     "faction": "red",
     "secondFaction": "black",
     "health": 21,
+    "price": 1000,
     "ability": {"name": "Blood Price", "kind": "power", "cost": 1, "effect": {"type": "sacrifice", "target": "friendlyUnit", "then": {"type": "damageHero", "amount": 2}}}
   },
   {
@@ -83,6 +89,7 @@
     "faction": "green",
     "secondFaction": "white",
     "health": 20,
+    "price": 1000,
     "ability": {"name": "Call the Flock", "kind": "power", "cost": 3, "effect": {"type": "summon", "cardId": "recruit", "count": 1}}
   }
 ]

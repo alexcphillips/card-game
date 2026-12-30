@@ -58,7 +58,12 @@ export function pickUp(source: HTMLElement, place: Place): Held {
   copy.removeAttribute('data-act');
   copy.removeAttribute('style');
   copy.classList.remove('selected', 'looked', 'target');
-  return holdUp(copy, place.width, place.height, { ...middleOf(place), scale: 1, tilt: 0 });
+  // A card being read is drawn larger than its place, and is picked up as it looks.
+  const style = getComputedStyle(source);
+  const drawn = new DOMMatrix(style.transform === 'none' ? '' : style.transform);
+  const [ox = 0, oy = 0] = style.transformOrigin.split(' ').map(parseFloat);
+  const middle = { x: ox + (place.width / 2 - ox) * drawn.a + drawn.e, y: oy + (place.height / 2 - oy) * drawn.d + drawn.f };
+  return holdUp(copy, place.width, place.height, { x: place.left + middle.x, y: place.top + middle.y, scale: drawn.a, tilt: 0 });
 }
 
 /** Where a held thing is, as it looks: scaled, but not tilted. */
@@ -67,8 +72,11 @@ export function heldPlace({ width, height, pose: p }: Held): Place {
   return { left: p.x - w / 2, top: p.y - h / 2, width: w, height: h };
 }
 
+/** How long a played card takes to get where it goes. */
+export const FLY_MS = 320;
+
 /** Sends a held card to a place, to the place's own size, and lets go of it there. */
-export function flyTo(held: Held, to: Place, ms = 200): void {
+export function flyTo(held: Held, to: Place, ms = FLY_MS): void {
   const end: Pose = { ...middleOf(to), scale: to.width / held.width, tilt: 0 };
   if (calm()) return fade(held);
   held.el.animate(
@@ -87,16 +95,22 @@ export function fade(held: Held, ms = 250): void {
   setTimeout(() => held.el.remove(), ms);
 }
 
-export const REVEAL_MS = 1250;
+export const REVEAL_MS = 1900;
 const REVEAL_WIDTH = 178;
 
-/** The opponent takes a card out of their hand, turns it over, and holds it up to be read. */
-export function reveal(cardHtml: string, from: Place): Held {
+/** The opponent takes a card out of their hand, turns it over, and holds it up to be read, with who it is from above it. */
+export function reveal(cardHtml: string, caption: string, from: Place): Held {
   const holder = document.createElement('div');
   holder.innerHTML = cardHtml;
   const cardEl = holder.firstElementChild as HTMLElement;
   const end: Pose = { x: stageEl.offsetWidth / 2, y: stageEl.offsetHeight * 0.38, scale: 1, tilt: 0 };
   const held = holdUp(cardEl, REVEAL_WIDTH, REVEAL_WIDTH * 1.4, end);
+  const sign = document.createElement('span');
+  sign.className = 'fx-caption';
+  sign.textContent = caption;
+  sign.style.top = `${end.y - REVEAL_WIDTH * 0.7 - 34}px`;
+  LAYER.append(sign);
+  setTimeout(() => sign.remove(), REVEAL_MS);
   if (calm()) {
     held.el.animate([{ opacity: 0 }, { opacity: 1 }], 200);
     return held;
@@ -120,10 +134,10 @@ const apart = (from: Place, to: Place): string => {
 };
 
 /** Slides something on the screen in from where it used to be. */
-export function slideFrom(el: HTMLElement, from: Place, to: Place, ms = 220): void {
+export function slideFrom(el: HTMLElement, from: Place, to: Place, delay = 0): void {
   if (calm() || (Math.abs(from.left - to.left) < 1 && Math.abs(from.top - to.top) < 1)) return;
   // Added to whatever else moves it, so a unit can be hit while it makes room for another.
-  el.animate([{ translate: apart(from, to) }, { translate: '0px 0px' }], { duration: ms, easing: 'cubic-bezier(.2,.8,.3,1)', composite: 'add' });
+  el.animate([{ translate: apart(from, to) }, { translate: '0px 0px' }], { duration: 260, delay, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.3,1)', composite: 'add' });
 }
 
 /** Puts a held thing back: what is on the screen comes from where it was let go. */
@@ -151,7 +165,7 @@ export function dealFrom(el: HTMLElement, from: Place, to: Place, order: number,
 }
 
 /** Something runs at what it hits and comes back. `hitAt` is when it gets there. */
-export const HIT_AT = 150;
+export const HIT_AT = 200;
 export function strike(el: HTMLElement, from: Place, at: Place, delay = 0): void {
   if (calm()) return;
   const [a, b] = [middleOf(from), middleOf(at)];

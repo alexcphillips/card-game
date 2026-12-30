@@ -1,13 +1,14 @@
 // Triggers, upgrades, lands, sweeps, artifact removal, copies and control, and the daily goals and saves.
 import { afterEach, describe, expect, it } from 'vitest';
 import { makeBackup, readBackup } from './backup';
-import { newProfile, payMatch, refreshGoals } from './collection';
-import { colorBreaks, copyLimit, deckBreaks, keywordAllowed, landBreaks, landFits } from './colors';
-import { CARDS, DECKS, HARD_DECKS, HEROES, LANDS, UPGRADES, card, cardText, hero, landText, upgrade } from './content';
-import { MAX_BOARD, MAX_MANA, applyAction, canPlay, createGame, legalActions } from './engine';
+import { newProfile, parseProfile, payMatch, refreshGoals, serializeProfile } from './collection';
+import { COLOR_EXCEPTIONS, colorBreaks, copyLimit, deckBreaks, keywordAllowed, landBreaks, landFits, mechanicsOf } from './colors';
+import { CARDS, DECKS, HARD_DECKS, HEROES, LANDS, UPGRADES, card, deckTerms, hero, landText, upgrade } from './content';
+import { MAX_BOARD, MAX_MANA, applyAction, canActivate, canPlay, canUsePower, createGame, handBonus, legalActions } from './engine';
 import { GOALS, GOALS_A_DAY, goalDef, goalsFor } from './goals';
-import { newDeck } from './saved-decks';
+import { newDeck, parseSavedDecks, serializeSavedDecks } from './saved-decks';
 import { parseMatch, serializeMatch } from './saved-match';
+import { viewFor } from './view';
 import type { Effect, GameState, PlayerId, Target, Unit } from './types';
 
 function newGame(decks: [string, string], seed = 1): GameState {
@@ -139,7 +140,7 @@ describe('triggers', () => {
       if (!def.trigger) continue;
       const { when, effect } = def.trigger;
       expect('target' in effect, def.id).toBe(false);
-      expect(['draft', 'upgradeSelf'], def.id).not.toContain(effect.type);
+      expect(['draft', 'upgradeSelf', 'upgradeNext', 'drawUpgraded'], def.id).not.toContain(effect.type);
       if (when === 'draw') expect(effect.type, def.id).not.toBe('draw');
     }
   });
@@ -161,6 +162,68 @@ describe('artifact removal', () => {
   });
 });
 
+describe('healing for mana gained', () => {
+  it("pays for a card's mana, not for the turn's, and not past the most mana there is", () => {
+    const state = newGame(['green-growth', 'green-growth']);
+    const mine = mineOf(state);
+    mine.health = 10;
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(mine.health).toBe(10);
+    mine.maxMana = 4;
+    play(state, 'sprout-tender');
+    expect(mine).toMatchObject({ maxMana: 5, health: 11 });
+    mine.maxMana = MAX_MANA;
+    play(state, 'sprout-tender');
+    expect(mine.health).toBe(11);
+  });
+});
+
+describe('cards for extra mana', () => {
+  it('draws for mana a card gains, not for the turn\'s, and not at the most mana', () => {
+    const state = newGame(['green-growth', 'green-growth']);
+    const mine = mineOf(state);
+    const druid = addUnit(state, state.active, 'sapwell-druid');
+    mine.maxMana = 4;
+    const deck = mine.deck.length;
+    play(state, 'greenswell');
+    expect(mine).toMatchObject({ maxMana: 5 });
+    expect(mine.deck).toHaveLength(deck - 1);
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(mine.deck).toHaveLength(deck - 2); // only the turn's own card
+    mine.maxMana = MAX_MANA;
+    mine.hand = ['greenswell'];
+    expect(canPlay(state, 0)).toBe(false);
+    expect(mine.board).toContain(druid);
+  });
+
+  it('spends all that is left, the spare mana too, but not what a set trap holds', () => {
+    const state = newGame(['green-growth', 'green-growth']);
+    const mine = mineOf(state);
+    Object.assign(mine, { hand: ['thirsting-oak'], mana: 5, gem: true, traps: ['feral-surge'] });
+    applyAction(state, { type: 'play', handIndex: 0 });
+    expect(mine.board.at(-1)).toMatchObject({ attack: 6, health: 6, maxHealth: 6, keywords: ['trample', 'ward'] });
+    expect(mine).toMatchObject({ mana: 0, gem: false, traps: ['feral-surge'] });
+  });
+
+  it('breaks its color only where that was decided', () => {
+    for (const [id, broken] of Object.entries(COLOR_EXCEPTIONS)) expect(colorBreaks({ ...card(id), id: 'other' }), id).toEqual(broken);
+  });
+});
+
+describe('a hero whose id changed', () => {
+  it('stays unlocked and keeps its decks', () => {
+    const old = (text: string): string => text.replaceAll('rosalind', 'thicket-shaper');
+    const profile = newProfile();
+    profile.heroes.push('rosalind');
+    expect(parseProfile(old(serializeProfile(profile))).heroes).toEqual(profile.heroes);
+    expect(parseProfile(serializeProfile(newProfile()).replaceAll('sylvie', 'grove-keeper')).heroes).toEqual(newProfile().heroes);
+    const built = newDeck(hero('rosalind'), []);
+    expect(parseSavedDecks(old(serializeSavedDecks([built])))[0]).toMatchObject({ heroId: 'rosalind', cards: built.cards });
+  });
+});
+
 describe('upgrades', () => {
   it("waits for a pick from the hero's colors and gives it to the unit for good", () => {
     const state = newGame(['green-nurture', 'green-nurture']);
@@ -174,6 +237,103 @@ describe('upgrades', () => {
     expect(unit).toMatchObject({ attack: 1 + got.attack, health: 2 + got.health });
     expect(unit.keywords).toEqual(expect.arrayContaining(got.keywords ?? []));
     expect(state.phase).toBe('main');
+  });
+
+  it("a hero's power keeps one for the next unit played, and only one at a time", () => {
+    const state = newGame(['green-nurture', 'green-nurture']);
+    const mine = mineOf(state);
+    const there = addUnit(state, state.active, 'sprout-tender');
+    mine.mana = 10;
+    applyAction(state, { type: 'power' });
+    expect(state.draft).toMatchObject({ kind: 'upgrade', unit: null });
+    const got = upgrade(state.draft!.options[1]!);
+    applyAction(state, { type: 'draft', index: 1 });
+    expect(mine.keptUpgrade).toBe(got.id);
+    expect(there).toMatchObject({ attack: 1, health: 2 }); // units already there get nothing
+    // It lasts past the turn, and no second one can be drafted while it waits.
+    applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    mine.mana = 10;
+    expect(canUsePower(state)).toBe(false);
+    play(state, 'sprout-tender');
+    const base = card('sprout-tender');
+    const unit = mine.board.at(-1)!;
+    expect(unit).toMatchObject({ attack: base.attack! + got.attack, health: base.health! + got.health });
+    expect(unit.keywords).toEqual(expect.arrayContaining(got.keywords ?? []));
+    expect(mine.keptUpgrade).toBeUndefined();
+    mine.mana = 10;
+    expect(canUsePower(state)).toBe(true);
+    play(state, 'sprout-tender');
+    expect(mine.board.at(-1)).toMatchObject({ attack: base.attack, health: base.health });
+  });
+
+  it('can go to a unit drawn from the deck, and waits on it in the hand out of sight', () => {
+    const state = newGame(['green-nurture', 'green-nurture']);
+    const me = state.active;
+    const mine = mineOf(state);
+    mine.hand = [];
+    mine.deck = ['maul', 'sprout-tender', 'elder-stag', 'maul', 'bloom']; // the top is the end
+    play(state, 'beastcall-arrow');
+    expect(mine.hand).toEqual(['elder-stag']);
+    expect(mine.deck).toEqual(['maul', 'sprout-tender', 'maul', 'bloom']);
+    expect(state.draft).toMatchObject({ kind: 'upgrade', cardId: 'elder-stag' });
+    const got = upgrade(state.draft!.options[0]!);
+    applyAction(state, { type: 'draft', index: 0 });
+    expect(handBonus(mine, 0)).toMatchObject({ upgrade: got.id });
+    expect(JSON.stringify(viewFor(state, foeOf(state)).players[1])).not.toContain('elder-stag');
+    expect(viewFor(state, me).players[0].lasting).toHaveLength(1);
+    expect(parseMatch(serializeMatch({ state, level: 'normal' }))!.state).toEqual(state);
+    mine.keptUpgrade = 'long-claws'; // one kept by the hero's power goes on top
+    play(state, 'elder-stag');
+    const [base, claws, unit] = [card('elder-stag'), upgrade('long-claws'), mine.board.at(-1)!];
+    expect(unit).toMatchObject({ attack: base.attack! + got.attack + claws.attack, health: base.health! + got.health + claws.health });
+    expect(unit.keywords).toEqual(expect.arrayContaining(got.keywords ?? []));
+    expect(unit.lasting).toBeUndefined(); // lost if the unit dies, like any upgrade
+    expect(mine.lasting).toEqual([]);
+
+    mine.deck = ['maul'];
+    play(state, 'beastcall-arrow');
+    expect(state.phase).toBe('main'); // no unit left: nothing to draft for
+    expect(mine.deck).toEqual(['maul']);
+  });
+
+  it('sets off the units that wait for one, once each, wherever it lands', () => {
+    const state = newGame(['green-nurture', 'green-nurture']);
+    const mine = mineOf(state);
+    const elf = addUnit(state, state.active, 'packsworn');
+    const theirs = addUnit(state, foeOf(state), 'packsworn');
+    const other = addUnit(state, state.active, 'elder-stag');
+    const pick = (id: string): void => {
+      state.draft!.options[0] = id;
+      applyAction(state, { type: 'draft', index: 0 });
+    };
+    play(state, 'ardensong');
+    const bow = mine.artifacts[0]!;
+    applyAction(state, { type: 'activate', artifact: bow.uid, target: at(other) });
+    expect(elf.attack).toBe(2); // not until it is picked
+    pick('thick-hide');
+    expect(elf.attack).toBe(3);
+    expect(other.health).toBe(card('elder-stag').health! + 3);
+    expect(canActivate(state, bow.uid)).toBe(false); // once a turn
+
+    mine.deck = ['sprout-tender'];
+    play(state, 'beastcall-arrow');
+    pick('thick-hide');
+    expect(elf.attack).toBe(4);
+    play(state, 'sprout-tender'); // the upgrade it got in the hand has been answered
+    expect(elf.attack).toBe(4);
+
+    mine.mana = MAX_MANA;
+    applyAction(state, { type: 'power' });
+    pick('thick-hide');
+    expect(elf.attack).toBe(4); // kept, so no unit has it yet
+    play(state, 'sprout-tender');
+    expect(elf.attack).toBe(5);
+
+    play(state, 'wild-bounty', at(elf)); // its own counts too
+    pick('thick-hide');
+    expect(elf).toMatchObject({ attack: 6, health: 6 });
+    expect(theirs.attack).toBe(2);
   });
 
   it('is lost, without a fault, when a trap kills the unit first', () => {
@@ -201,7 +361,16 @@ describe('sweeps, copies and control', () => {
     const big = addUnit(state, foeOf(state), 'canopy-titan');
     play(state, 'creeping-blight');
     expect(state.players.flatMap((p) => p.board)).toEqual([big]);
-    expect(big).toMatchObject({ attack: 6, health: 6 });
+    expect(big).toMatchObject({ attack: 7, health: 7 });
+  });
+
+  it('one black card, and no other, destroys a unit of any size', () => {
+    expect(Object.values(CARDS).filter((def) => mechanicsOf(def).includes('destroyAny')).map((def) => def.id)).toEqual(['cold-verdict']);
+    const state = newGame(['black-rites', 'green-growth']);
+    const titan = addUnit(state, foeOf(state), 'canopy-titan');
+    const mine = addUnit(state, state.active, 'field-medic');
+    play(state, 'cold-verdict', at(titan));
+    expect(state.players.flatMap((p) => p.board)).toEqual([mine]);
   });
 
   it('copies the plain card, and needs room for it', () => {
@@ -274,7 +443,7 @@ describe('legendary cards', () => {
     for (const def of legends) {
       expect(copyLimit(def)).toBe(1);
       expect(colorBreaks(def), def.id).toEqual([]);
-      expect(cardText(def)).toContain('one copy');
+      expect(deckTerms(def).some((t) => t.rule === 'One copy in a deck.')).toBe(true);
     }
     expect(deckBreaks(hero('ember-warlord'), [{ id: 'vashka-emberborn', count: 2 }], card)).toContain('vashka-emberborn has 2 copies, over 1');
   });

@@ -5,7 +5,7 @@
 //   hard    plans several choices ahead, then checks what the opponent's attack would do to each plan
 // No level sees what a player couldn't: set traps, the other hand, the order of a deck and coming random
 // results are all shuffled in the copy it thinks with.
-import { card, hero } from './content';
+import { card, hero, upgrade } from './content';
 import { applyAction, canAttack, canBlock, cloneState, decider, has, legalActions, other } from './engine';
 import type { Action, Block, CardDef, GameState, PlayerId, PlayerState, Unit } from './types';
 
@@ -61,13 +61,19 @@ const healthValue = (h: number): number => 6 * Math.sqrt(Math.max(0, h));
 
 const CARD_VALUE = 0.5;
 const OUTGROWN_CARD_VALUE = 0.2;
+/** A unit that spends all the mana is worth holding for a turn with plenty, the more so the more mana its owner has. */
+const heldValue = (def: CardDef, maxMana: number): number =>
+  def.effect?.type === 'spendAll' ? 2 + maxMana * 1.2 : outgrown(def, maxMana) ? OUTGROWN_CARD_VALUE : CARD_VALUE;
 /** A draft waiting to be picked: a card, and better than a random one. */
 const DRAFT_VALUE = 1;
+/** An upgrade waiting to be picked: about what the pick will add, so a plan isn't dropped halfway through one. */
+const UPGRADE_DRAFT_VALUE = 3;
 const EVOLVER_VALUE = 3;
 /** A unit that keeps doing something each turn is worth more than its stats. */
 const TRIGGER_VALUE = 2.5;
 const CARD_CHARGE_VALUE = 0.4;
 const DISCARD_CHARGE_VALUE = 0.25;
+const UPGRADE_CHARGE_VALUE = 2;
 
 /** A unit so cheap for the mana its owner now has that it is worth trading for a fresh card. */
 const outgrown = (def: CardDef, maxMana: number): boolean => def.type === 'unit' && def.cost * 3 <= maxMana;
@@ -79,6 +85,7 @@ const outgrown = (def: CardDef, maxMana: number): boolean => def.type === 'unit'
 function chargeValue(cardId: string): number {
   const type = card(cardId).effect?.type;
   if (type === 'discard') return DISCARD_CHARGE_VALUE;
+  if (type === 'upgrade') return UPGRADE_CHARGE_VALUE;
   return type === 'draw' || type === 'draft' ? CARD_CHARGE_VALUE : 1;
 }
 
@@ -90,6 +97,16 @@ function holdsOncePower(player: PlayerState): boolean {
   return ability.kind === 'power' && ability.oncePerGame === true && !player.powerUsed;
 }
 
+/** An upgrade kept, or on a card in the hand, is worth a little less than one on a unit: it still needs a unit to go to. */
+const WAITING_UPGRADE_SHARE = 0.8;
+
+const waitingUpgrades = (player: PlayerState): string[] => [player.keptUpgrade, ...(player.lasting ?? []).map((b) => b.upgrade)].filter((id) => id !== undefined);
+
+function upgradeValue(id: string): number {
+  const { attack, health, keywords = [] } = upgrade(id);
+  return WAITING_UPGRADE_SHARE * keywords.reduce((sum, k) => sum + (KEYWORD_VALUE[k] ?? 0), attack * 1.5 + health);
+}
+
 function score(state: GameState, me: PlayerId, style: AiStyle): number {
   if (state.winner === me) return WIN;
   if (state.winner !== null) return -WIN;
@@ -99,8 +116,9 @@ function score(state: GameState, me: PlayerId, style: AiStyle): number {
   for (const u of mine.board) total += unitValue(u);
   // Enemy units weigh a little more, so an even trade is worth taking.
   for (const u of theirs.board) total -= unitValue(u) * 1.1;
-  for (const id of mine.hand) total += outgrown(card(id), mine.maxMana) ? OUTGROWN_CARD_VALUE : CARD_VALUE;
-  if (state.draft && state.active === me) total += DRAFT_VALUE;
+  for (const id of mine.hand) total += heldValue(card(id), mine.maxMana);
+  if (state.draft && state.active === me) total += state.draft.kind === 'upgrade' ? UPGRADE_DRAFT_VALUE : DRAFT_VALUE;
+  for (const id of waitingUpgrades(mine)) total += upgradeValue(id);
   total += mine.maxMana * 1.5 - theirs.deck.length * 0.05;
   for (const id of mine.traps) total += 1 + card(id).cost * 0.5;
   if (holdsOncePower(mine)) total += ONCE_POWER_VALUE;
@@ -283,7 +301,7 @@ const boardKey = (state: GameState): string =>
 
 const planKey = (state: GameState): string =>
   `${boardKey(state)}#${state.players
-    .map((p) => `${p.mana},${p.maxMana},${p.gem},${p.discount},${p.powerUsed},${p.traps.length},${[...p.hand].sort().join()},${p.artifacts.map((a) => `${a.uid}${a.charges}${a.used}`).join()}`)
+    .map((p) => `${p.mana},${p.maxMana},${p.gem},${p.discount},${p.powerUsed},${waitingUpgrades(p).join()},${p.traps.length},${[...p.hand].sort().join()},${p.artifacts.map((a) => `${a.uid}${a.charges}${a.used}`).join()}`)
     .join('#')}#${state.draft?.options.join() ?? ''}`;
 
 /** How the opponent is taken to weigh things when the AI guesses at their moves. */

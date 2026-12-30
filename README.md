@@ -9,6 +9,8 @@ Needs Node 22.
 - `npm install`
 - `npm run dev` — the game at http://localhost:5190
 - `npm test` — rules tests
+- `npm run dev:server` — the built game with its server, for accounts and friends, at http://localhost:5195. Run `npm run build` first. Its data stays on your computer.
+- `npx tsx scripts/online-check.ts` — plays accounts, friends and a friend match against that server
 - `npm run deploy` — tests, builds and puts the game on Cloudflare (`wrangler.jsonc`)
 - `npm run sim -- 500` — AI-against-AI matches for every pairing of decks, with win rates by match length. Run it after changing a card.
 - `npx tsx scripts/trace.ts red-rush green-growth 3` — prints one AI match turn by turn.
@@ -16,23 +18,32 @@ Needs Node 22.
 ## Layout
 
 - `content/` — cards, heroes, decks, lands and upgrades as JSON. Card rules text is built from this data, never written by hand.
-- `src/game/` — the rules engine and the AI. No DOM in here: it takes actions and returns state, and is deterministic for a seed, so it can run on a server later.
-- `src/ui/` — the browser UI, redrawn from the state after every tap. `main.ts` is the frame: the four tabs and what's open over them. The tabs are Play (`home.ts`), Decks (`builder.ts`), Cards (`collection.ts`) and Packs (`profile.ts`, which also draws the daily goals and difficulty). `match.ts` is the match, `fx.ts` what each action looks like, `motion.ts` how cards fly, turn over and slide, and `drag.ts` picking things up with a finger or the mouse. `card-view.ts` draws a card everywhere, `card-list.ts` is the grid with its filters, `backup.ts` is Settings. `styles.css` is the whole look, with the colors named at the top.
+- `src/game/` — the rules engine and the AI. No DOM in here: it takes actions and returns state, and is deterministic for a seed, so the server runs it too. `view.ts` is what one player may see of a match.
+- `src/server/` — the Cloudflare Worker: `lobby.ts` has accounts, saves, friends and challenges, `room.ts` is one friend match, and `duel.ts` its rules and clock, with nothing of Cloudflare in it. `src/online/protocol.ts` is what the browser and the server say to each other.
+- `src/ui/` — the browser UI, redrawn from the state after every tap. `main.ts` is the frame: the five tabs and what's open over them. The tabs are Play (`home.ts`), Decks (`builder.ts`), Cards (`collection.ts`), Packs (`profile.ts`, which also draws the daily goals, the chest and the difficulty) and Friends (`friends.ts`). `account.ts` keeps the browser's save and the account's the same, and `online.ts` holds the connections. `match.ts` is the match, `fx.ts` what each action looks like, `motion.ts` how cards fly, turn over and slide, `drag.ts` picking things up with a finger or the mouse, and `arrow.ts` the line drawn while aiming and from a blocker to its attacker. `card-view.ts` draws a card everywhere, `card-list.ts` is the grid with its filters, `backup.ts` is Settings. `styles.css` is the whole look, with the colors named at the top.
 - `content/art.json` — which picture each card, hero, land and keyword uses, by its name on [game-icons.net](https://game-icons.net) (CC BY 3.0, credited in Settings). After changing it run `npm run art`, which copies just those pictures into `src/ui/icons.json`.
 - **Vertical only.** An installed app is held upright by the manifest. A phone's browser can't be stopped from turning the page, so `stage.ts` turns the game back, and `turned-scroll.ts` handles scrolling while it is.
 - `scripts/` — the balance check and the match trace.
 
 ## Collection, packs and deck building
 
-A player owns cards and gold, kept in the browser's local storage. Every match pays gold, more for a win. Gold buys card packs; it can't be bought with money. A pack's cards are rolled by rarity, and a card the player already has both copies of turns into gold only once every card of that rarity is complete.
+A player owns cards, gold and shards, kept in the browser's local storage. Every match pays gold, more for a win. Gold buys card packs; it can't be bought with money. A pack's cards are rolled by rarity, and a card the player already has every copy of turns into shards only once every card of that rarity is complete.
 
-The ready-made decks can always be played. The deck builder makes decks from owned cards: pick a hero, then add cards up to the copies owned. It opens on the owned cards, with tabs for the deck and for cards not yet owned, a color filter for two-color heroes, and sorts by cost, power and rarity. The collection screen lists every card there is, owned or not, with the same sorts and a filter for all five colors.
+**Crafting.** Shards buy one copy of any card the player still lacks copies of, from the card held up in the Cards tab. The cost goes by rarity.
+
+**Chests.** Every few wins, at any difficulty and not necessarily in a row, earn a chest with a card and some shards. It waits on the Packs tab until it is opened.
+
+Five heroes, one for each color, are free. The others are unlocked with gold (`price` in `content/heroes.json`). The ready-made deck of an unlocked hero can always be played. The deck builder makes decks from owned cards: pick a hero, then add cards up to the copies owned. It opens on the owned cards, with tabs for the deck and for cards not yet owned, a color filter for two-color heroes, and sorts by cost, power and rarity. The collection screen lists every card there is, owned or not, with the same sorts and a filter for all five colors.
 
 **Daily goals.** Three small tasks a day that pay gold (`src/game/goals.ts`).
 
 **Difficulty.** Easy, Normal or Hard, picked on the first screen. A harder opponent pays more gold for a win. Hard also plays stronger decks (`content/hard-decks.json`); after changing cards, `scripts/tune-decks.ts` makes them again.
 
-**Saving.** Everything is kept in the browser: the collection, decks, goals, and the match in progress, which picks up where it was left. Settings turns the collection and decks into a code to keep, or to paste on another device. There is no account or server.
+**Saving.** Everything is kept in the browser: the collection, decks, goals, and the match in progress, which picks up where it was left. Settings turns the collection and decks into a code to keep, or to paste on another device. The same things are saved to the player's account and follow the player to any device; a match against the computer stays on its device.
+
+**Accounts.** A name and a password, asked for before anything can be played. Once signed in, a device can play the computer without a connection. A new account starts with cards and gold the device has from before there were accounts. If two devices played apart, the one that saved first wins. There is no email, so a lost password can't be reset.
+
+**Friends.** Added by name or by a link, once both agree. A friend who is online can be challenged, each with the deck chosen on their Play tab. The match runs on the server. Each turn has 30 seconds, and so does choosing blockers and the opening hand; when they run out the turn ends, nothing blocks, or the hand is kept. A player who loses the connection can come back to the match, but the clock keeps running. Friend matches pay no gold and don't count for goals or chests.
 
 The rules for all of this are in `src/game/collection.ts` and `src/game/saved-decks.ts`; the reasons are in [docs/design.md](docs/design.md).
 

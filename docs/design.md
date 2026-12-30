@@ -19,7 +19,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **Plan:** block and build mana early, then land units larger than anything else and trample through.
 - **Owns:** extra mana, Reach, fights, lasting buffs to one unit, units that grow, small units that evolve into larger ones.
 - **Shares:** Trample (with red), Armor (with white), buffs before a fight (with white), upgrades (with white), breaking artifacts (with red).
-- **Never:** Flying, damage spells, counters, stun, bounce, Haste, Sneak, card draw, healing.
+- **Never:** Flying, damage spells, counters, stun, bounce, Haste, Sneak, card draw (one card finds a unit, and `sapwell-druid`), Ward (`thirsting-oak` aside), healing (Sylvie's passive aside).
 - **Weakness:** its only removal is its own units fighting, so it has no answer to something it can't out-size or reach, and it is slow.
 
 ### Blue: control
@@ -38,7 +38,7 @@ A color is interesting because of what it can't do. If every color can draw, rem
 
 ### Black: death as a resource
 - **Plan:** trade units freely because their deaths pay, and drain the opponent while doing it.
-- **Owns:** sacrifice, Relentless, drain, the graveyard, shrinking a unit's attack and health together, destroying a small unit, taking control of a small unit.
+- **Owns:** sacrifice, Relentless, drain, the graveyard, shrinking a unit's attack and health together, destroying a small unit (and, on one card, any unit), taking control of a small unit.
 - **Shares:** Sneak (with red), tokens (with white, only from a Finale), card draw that a death or a discard pays for, discarding its own units as a cost (with red), sweeps that hit both sides (with white). A discarded unit goes to the graveyard, so a discard also sets up a raise.
 - **Never:** healing except through drain, Armor, Ward, Reach, Flying, extra mana, stun, counters, team buffs.
 - **Weakness:** its units are weak for their cost and its cards need each other, so a hand with payoffs and nothing to sacrifice does nothing.
@@ -49,19 +49,19 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **Stats:** a unit's attack plus health stays within the budget for its cost (`statBudget`). A keyword or an effect is paid for out of that budget, so a unit with text is smaller than a plain one.
 - **Cost cap:** each color has a highest unit cost (`MAX_UNIT_COST`). The order (red lowest, green highest) is the order the colors want the match to end in.
 - **Finale and sacrifice effects never take a target**, because nobody is choosing at that moment.
-- **Removal is conditional.** No card destroys any unit with no condition; an answer always leaves some kind of unit it can't answer.
+- **Removal is conditional, with one exception in black.** An answer leaves some kind of unit it can't answer. Black's `cold-verdict` destroys any unit, since destroying is black's trade and Ward, counters and what a unit does when it arrives or dies already blunt it. It costs more than a conditional answer and stays the only card of its kind.
 - **Counters stop cards, never units.** A unit can always be played.
 - **One artifact a deck, and traps in every color**, but only blue's traps counter.
 - **A draft is a choice, so it happens only where the player can stop to make one:** as the main effect of a card, an artifact or a power, in their own main phase. It is never on a Finale, an Attack, a sacrifice or an opening. A card that drafts is never offered by a draft, so drafts don't chain.
 - **A unit that helps others gives something that lasts, once, when it is played.** There are no standing bonuses that vanish with the unit: on a phone, stats that change because of another card are hard to follow.
 - **A transformed unit is a new unit.** It keeps nothing, and neither the old Finale nor the new Debut happens, so a transform is worth what the new body is worth.
 - **A random result is picked from the hero's own colors**, so a random card never hands a color something it isn't allowed.
-- **A unit has a kind only when a card cares about it.**
+- **A unit has a kind only when a card cares about it, or when it is a hero's signature unit** and the kind helps say who that hero is.
 - **A trigger ("After you…") is what a deck is built around.** It never takes a target or drafts, because it happens in the middle of something else, and a draw trigger never draws.
 - **A countered card triggers nothing.** It never happened.
 - **An answer to artifacts comes on a unit**, so it is never a dead card against a deck without them.
 - **A sweep hits both sides and spares something.** It is the way back for a player who is behind, so it must cost the player who is ahead more.
-- **A legendary card is held to one copy**, because its trigger can take over a match and two would make every match about it.
+- **A legendary card is held to one copy**, because what it does can take over a match and two would make every match about it. `abyss-lord` is one because two copies raise each other without end. When a card becomes legendary, a second copy already owned turns into shards.
 - **Tokens are not cards:** they are never in a deck and never go to the graveyard.
 
 ## Rules for a deck
@@ -82,6 +82,12 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **Starting health is a balance lever for the hero, not the color.** A hero whose plan is slow gets more of it, so the cards themselves don't have to be bent out of their color to survive.
 - **Cost changes belong to blue.** They last one turn at most and never touch a trap, whose held mana has to stay the number on the card. A hero passive that counts cards counts them within a turn, so the turn is the unit a player plans around.
 - **A hero has one ability, of one kind: a passive, an opening or a power.** The kind is part of how the hero plays: a passive shapes every turn, an opening shapes the first few, and a power gives the player something to do with spare mana. Whatever the kind, its effect has to be one the hero's color is allowed.
+- **Barrow Caller (`bone-speaker`) is paid for returning units, not given the return.** A power that raised one every turn did a rare card's work for less, over and over. The bonus grows each time the same unit comes back, so the deck has to supply both the deaths and the returns. Relentless counts as a return. A bonus for the rest of the game stays with the card in the graveyard and in the hand, and only a transform ends it. `bone-goliath`, one of that hero's signature cards, doubles only when it leaves the graveyard, after the hero's bonus, and loses the doubling when it dies, so returning it again and again adds up without running away.
+- **Sylvie (`sylvie`) heals a little for each mana gained beyond the turn's own.** It is green's only healing, and it pays only for doing what green does anyway, so it buys time for the large units without making green a color that heals. Mana that is already full pays nothing.
+- **Sylvie's signature cards make extra mana worth more than the turn it saves:** one gains it, `sapwell-druid` draws for it, and `thirsting-oak` turns whatever mana there is into size. The druid's draw and the oak's Ward are exceptions to green's color rule, listed in `COLOR_EXCEPTIONS`. The draw has to be earned with a card that gains mana, so green still can't refill its hand from nothing, and Ward is there because one cheap answer would otherwise cost the player a whole turn's mana.
+- **Rosalind (`rosalind`) keeps one upgrade at a time.** The kept upgrade goes to the next unit played from the hand, before its Debut; summoned tokens and returned units leave it alone, so it is never spent by accident. With only one kept, saving it for a better unit costs the uses of the power in between. It lies open by the portrait, so the opponent can plan for it.
+- **`beastcall-arrow` is green's one way to draw, and it only finds a unit.** It is Rosalind's signature card: green looks for something to grow, while drawing any card stays blue's. The upgrade waits on the card in the hand, hidden from the opponent until the unit is played, and stacks with one her power has kept.
+- **Rosalind's signature cards are the upgrade deck:** one finds a unit to upgrade, one (`ardensong`) upgrades what is already in play, and one (`packsworn`) grows with every upgrade. An upgrade counts once, when it lands: on a unit in play, on a card in the hand, or when a kept one is given out. Playing a unit that was upgraded in the hand doesn't count again.
 - **A power is not a card.** It can't be countered and doesn't count toward anything that counts cards, so it stays reliable and never feeds another hero's ability.
 
 ## Lands
@@ -97,8 +103,20 @@ A color is interesting because of what it can't do. If every color can draw, rem
 ## Feedback
 - **Every change on the board is shown where it happens**, and a card the opponent plays is held up long enough to read. A trap being set shows nothing, since it is a secret.
 - **Cards are handled like cards.** The player drags a card to play it, and what needs a target draws a line to it, so the card and the target's numbers are both in view. The opponent's card comes out of their hand and is turned over before it does anything.
-- **The battlefield holds units and nothing else**, and a unit shows its picture, attack, health and keyword marks. Its name and rules are a tap away. A small screen has room for what a decision needs and not for what is only good to know.
+- **Arrows show who attacks, and a line shows who blocks whom.** A letter on each unit had to be matched up by eye; a line is seen at once, and it is moved by dragging any part of it. A blocked attacker drops its arrows, so the arrows left are the damage still coming.
+- **The battlefield holds units and nothing else**, and a unit shows its picture, attack, health and keyword marks. A status that stops it from attacking or blocking is written across it, because that changes the decision at once. Its name and rules are a tap away. A small screen has room for what a decision needs and not for what is only good to know.
+- **A match is told one event at a time.** A banner is read first, then each fight is shown by itself, and numbers wait for their blow. Fast means few steps for the player, not quick animations: several things at once can't be followed. What the opponent did stays written in the middle until the player acts.
+- **A tapped card is read where it lies**, enlarged, and the box between the two sides says only what its terms mean. The box leaves the hand and every unit's numbers in view, since those are what the player is comparing.
 - **Feedback never blocks a tap**, and it keeps to fades when the device asks for less motion.
+
+## Playing friends
+- **The server runs the match and tells each player only what they may see.** If the hand were sent and only hidden on the screen, anyone could read it. This is how online poker does it.
+- **Friend matches pay nothing.** Two friends could otherwise lose to each other for gold all day.
+- **The clock covers a turn, not each card**, so nobody can stall by playing slowly. It starts once the player has been shown what the opponent did, and a blocker gets their own time. There is no clock against the computer, since nobody is waiting.
+- **Running out of time ends the turn, not the match.** A lost connection is then no worse than a few missed turns.
+- **A trap being set isn't announced to anyone.** What the server doesn't mention can't be noticed.
+- **Everyone signs in before playing.** Progress made without an account would have to be thrown away or merged on signing in, and merging would let people add up the free starting cards.
+- **Accounts are a name and a password, without an email.** Less to fill in and nothing private to keep; the price is that a lost password is lost.
 
 ## Two colors
 - **A two-color hero plays both colors' cards; a two-color card needs both colors in the hero.** The hero is the wider thing and the card the narrower one, so a two-color card is a reason to play that pair and not a card every deck of either color picks up.
@@ -111,10 +129,16 @@ A color is interesting because of what it can't do. If every color can draw, rem
 - **A missed day costs nothing.** There are no streaks.
 
 ## Owning cards
-- **Ready-made decks are always playable; ownership limits only what the builder can use.** A new player has to be able to play, and earn, before owning anything, and the ready-made decks are also the opponents.
-- **Every match pays, a loss included.** Gold is the only way to get cards, so a losing streak must still move the collection forward.
+- **One hero of each color is free, with that color's simplest ability; the rest cost gold.** A new player can try every color before spending anything, and learns a color before its variations. Two-color heroes cost the most, since they are the hardest to play well. Opponents use every hero, so a locked one is met before it is bought.
+- **An unlocked hero's ready-made deck is always playable; card ownership limits only what the builder can use.** A new player has to be able to play, and earn, before owning anything, and the ready-made decks are also the opponents.
+- **Every match pays, a loss included.** Gold buys most of a player's cards, so a losing streak must still move the collection forward.
 - **Gold is earned by playing and nothing else.** There is no purchase of gold or packs with money.
-- **A pack does not repeat a finished card while its rarity has another to find.** Rarity is rolled first and the card is drawn from the ones still missing copies, so a pack always adds to the collection until a rarity is complete. Only then does a card turn into gold.
+- **A pack does not repeat a finished card while its rarity has another to find.** Rarity is rolled first and the card is drawn from the ones still missing copies, so a pack always adds to the collection until a rarity is complete. Only then does a card turn into shards.
+- **Crafting is how a player gets the card they want.** Packs alone leave a deck to luck, and once the commons are complete most of a pack would be wasted. One kind of shard serves every color, so there is one number to follow.
+- **Owned cards can't be broken down for shards.** Nobody destroys a card by mistake or takes a deck apart to pay for another.
+- **A chest comes every few wins and never expires.** It gives the next few matches something to aim at. It has no timer, weekly reset or limit, since a missed day costs nothing, and a loss takes nothing away.
+- **Chests pay shards as well as a card.** Shards from finished rarities alone come so late that a new player could craft nothing for a long time.
+- **Every difficulty counts the same toward a chest.** Hard already pays more gold, and a flat count is easier to read.
 - **Rarity is how hard a card is to find, not how strong it is.** The stat budget and color rules apply the same at every rarity.
 - **The builder opens on what the player owns.** Unowned cards sit on their own tab, shown without controls, so the list being built from is never mixed with cards that can't be added.
 - **A save from an older version is converted, never wiped.** The match in progress is the exception: it is one match, so one from another version is dropped.

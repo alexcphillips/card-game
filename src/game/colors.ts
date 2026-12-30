@@ -30,6 +30,7 @@ export type Mechanic =
   | 'counter'
   | 'mill'
   | 'draw'
+  | 'drawUnit'
   | 'paidDraw'
   | 'ramp'
   | 'burst'
@@ -80,6 +81,7 @@ export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
   counter: ['blue'],
   mill: ['blue'],
   draw: ['blue'],
+  drawUnit: ['green'],
   paidDraw: ['black'],
   ramp: ['green'],
   burst: ['red'],
@@ -88,7 +90,7 @@ export const MECHANIC_COLORS: Record<Mechanic, Faction[]> = {
   revive: ['white'],
   destroyBig: ['white'],
   destroySmall: ['black'],
-  destroyAny: [],
+  destroyAny: ['black'],
   graveyard: ['black'],
   sacrifice: ['black'],
   discard: ['black', 'red'],
@@ -151,6 +153,8 @@ function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
       ];
     case 'rally':
       return ['teamAttack'];
+    case 'spendAll':
+      return ['grow'];
     case 'gainMaxMana':
       return ['ramp'];
     case 'tempMana':
@@ -188,7 +192,10 @@ function effectMechanics(effect: Effect, paid: boolean): Mechanic[] {
       return ['shatter'];
     case 'upgrade':
     case 'upgradeSelf':
+    case 'upgradeNext':
       return ['upgrade'];
+    case 'drawUpgraded':
+      return ['drawUnit', 'upgrade'];
     case 'destroyAll':
       return ['sweep', 'destroyBig'];
     case 'changeAll':
@@ -242,6 +249,7 @@ export function mechanicsOf(def: CardDef): Mechanic[] {
   for (const effect of [def.effect, def.extra, def.onAttack]) if (effect) found.push(...effectMechanics(effect, false));
   if (def.finale) found.push(...effectMechanics(def.finale, true));
   if (def.trigger) found.push(...effectMechanics(def.trigger.effect, false));
+  if (def.onReturn) found.push('graveyard');
   if (def.evolves) found.push('evolve');
   if (def.trap) found.push(...trapMechanics(def.trap));
   return [...new Set(found)];
@@ -259,9 +267,12 @@ export function abilityBreaks(heroDef: HeroDef): Mechanic[] {
   return found.filter((m) => !allowed(m, colorsOf(heroDef)));
 }
 
+/** Cards allowed a mechanic their color is not, each decided on its own. The reasons are in docs/design.md. */
+export const COLOR_EXCEPTIONS: Record<string, Mechanic[]> = { 'sapwell-druid': ['draw'], 'thirsting-oak': ['ward'] };
+
 /** The mechanics a card uses that its color is not allowed. */
 export function colorBreaks(def: CardDef): Mechanic[] {
-  return mechanicsOf(def).filter((m) => !allowed(m, colorsOf(def)));
+  return mechanicsOf(def).filter((m) => !allowed(m, colorsOf(def)) && !COLOR_EXCEPTIONS[def.id]?.includes(m));
 }
 
 export const DECK_SIZE = 30;

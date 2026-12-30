@@ -5,14 +5,18 @@
 import { card, land } from '../game/content';
 import type { Action, GameState, PlayerId, Target, Unit } from '../game/types';
 import { colorClasses, esc } from './common';
-import { HIT_AT, LAYER, calm, dealFrom, fade, flyTo, passCard, slideFrom, strike } from './motion';
+import { FLY_MS, HIT_AT, LAYER, calm, dealFrom, fade, flyTo, passCard, slideFrom, strike } from './motion';
 import type { Held } from './motion';
 import { placeOf, stageEl } from './stage';
 import type { Place } from './stage';
 
-const FLOAT_MS = 1100;
+const FLOAT_MS = 1500;
 const GHOST_MS = 600;
-const BANNER_MS = 1300;
+const BANNER_MS = 2000;
+/** From one fight of an attack to the next. */
+const BEAT_MS = 620;
+/** A unit that was killed is seen to be hit before it fades. */
+const DYING_MS = 250;
 
 /** Where everything sat, and what each unit looked like, before the screen was redrawn. */
 export interface Before {
@@ -69,6 +73,27 @@ function once(el: HTMLElement | null, className: string): void {
   el?.classList.add(className);
 }
 
+/** For what can be hit several times in a row. */
+function shake(el: HTMLElement): void {
+  if (calm()) return;
+  el.animate([{ translate: '0 0' }, { translate: '-5px 0' }, { translate: '5px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], 350);
+}
+
+/** Runs now, or later. */
+const at = (ms: number, show: () => void): void => void (ms > 0 ? setTimeout(show, ms) : show());
+
+/** Keeps a number on the screen as it was until the blow lands. Returns what lets it change. */
+function holdNumber(el: HTMLElement | null, was: Element | null): () => void {
+  if (!el || !was || el.textContent === was.textContent) return () => undefined;
+  const [text, look] = [el.textContent, el.className];
+  el.textContent = was.textContent;
+  el.className = was.className;
+  return () => {
+    el.textContent = text;
+    el.className = look;
+  };
+}
+
 const signed = (n: number): string => (n > 0 ? `+${n}` : `${n}`);
 
 function unitChanges(was: Unit, now: Unit): Parameters<typeof float>[1] {
@@ -81,17 +106,6 @@ function unitChanges(was: Unit, now: Unit): Parameters<typeof float>[1] {
   if (now.stunTurns > was.stunTurns) lines.push({ text: 'Stunned', kind: 'note' });
   if (was.keywords.includes('armor') && !now.keywords.includes('armor')) lines.push({ text: 'Armor', kind: 'note' });
   return lines;
-}
-
-/** The trap of this player that sprang, if one did. */
-function sprungTrap(before: GameState, after: GameState, p: PlayerId): string | undefined {
-  if (after.players[p].tally.sprung <= before.players[p].tally.sprung) return undefined;
-  const left = [...after.players[p].traps];
-  return before.players[p].traps.find((id) => {
-    const i = left.indexOf(id);
-    if (i >= 0) left.splice(i, 1);
-    return i < 0;
-  });
 }
 
 /** Where a target stands. One that is already gone is where it was. */
@@ -107,10 +121,10 @@ function settle(held: Held, before: Before, after: GameState, action: Extract<Ac
   if (id === undefined) return fade(held);
   const def = card(id);
   if (def.type === 'spell') {
-    const at = action.target ? targetPlace(before, action.target) : null;
-    const to = at ?? { left: stageEl.offsetWidth / 2 - 60, top: stageEl.offsetHeight * 0.4 - 84, width: 120, height: 168 };
+    const aimedAt = action.target ? targetPlace(before, action.target) : null;
+    const to = aimedAt ?? { left: stageEl.offsetWidth / 2 - 60, top: stageEl.offsetHeight * 0.4 - 84, width: 120, height: 168 };
     flyTo(held, to);
-    if (!at) add('', `fx-burst ${colorClasses(def)}`, to, 650);
+    if (!aimedAt) at(FLY_MS, () => add('', `fx-burst ${colorClasses(def)}`, to, 650));
     return;
   }
   let el: HTMLElement | null = null;
@@ -174,56 +188,82 @@ export function showAction(before: Before, after: GameState, action: Action, who
   const oldUnits = new Map(old.players.flatMap((side) => side.board.map((u) => [u.uid, u] as const)));
   const nowUnits = new Map(after.players.flatMap((side) => side.board.map((u) => [u.uid, u] as const)));
 
-  const attackers = action.type === 'block' ? (old.combat?.attackers ?? []) : action.type === 'attack' && after.phase !== 'block' ? action.attackers : [];
+  let banner: { title: string; face: string } | null = null;
+  if (who !== me && action.type === 'activate') {
+    const artifact = old.players[who].artifacts.find((a) => a.uid === action.artifact);
+    if (artifact) banner = { title: 'Opponent uses', face: artifact.cardId };
+  }
+  const trap = after.sprung[0];
+  if (trap) banner = { title: trap.player === me ? 'Your trap springs' : "Opponent's trap springs", face: trap.cardId };
+
+  // One thing after another: a banner is read, then the fights happen in their order, then the rest changes.
+  const { fights } = after;
+  const lead = banner ? BANNER_MS - 200 : 0;
+  const fightAt = (i: number): number => lead + i * BEAT_MS;
+  const wait = fights.length > 0 ? fightAt(fights.length - 1) + HIT_AT : lead + (held ? FLY_MS : 0);
   const defender: PlayerId = old.active === 0 ? 1 : 0;
-  /** What a unit runs at: an attacker at its blocker or the hero, and a blocker at its attacker. */
-  const foeOf = (uid: number): Place | null => {
-    const blocks = action.type === 'block' ? action.blocks : [];
-    const pair = blocks.find((b) => b.attacker === uid || b.blocker === uid);
-    if (pair) return before.units.get(pair.attacker === uid ? pair.blocker : pair.attacker)?.rect ?? null;
-    return attackers.includes(uid) ? place(heroEl(defender)) : null;
+  /** The fight a unit was in: when it starts, and what the unit runs at. */
+  const fightOf = (uid: number): { start: number; foe: Place | null } | null => {
+    const i = fights.findIndex((f) => f.attacker === uid || f.blocker === uid);
+    if (i < 0) return null;
+    const { attacker, blocker } = fights[i]!;
+    const foe = uid === blocker ? attacker : blocker;
+    return { start: fightAt(i), foe: foe === null ? place(heroEl(defender)) : (before.units.get(foe)?.rect ?? null) };
   };
-  // A trap that changes a fight is read first, and the fight is shown after it.
-  const lead = !calm() && attackers.length > 0 && ([0, 1] as const).some((p) => sprungTrap(old, after, p)) ? BANNER_MS - 200 : 0;
-  // Numbers wait for the blow, or for the card that causes them to arrive.
-  const wait = calm() ? 0 : attackers.length > 0 ? lead + HIT_AT : held ? 190 : 0;
-  const onHit = (show: () => void): void => void (wait ? setTimeout(show, wait) : show());
+  // The row closes up once the dead have left it.
+  const lost = [...before.units.keys()].some((uid) => !nowUnits.has(uid));
+  const closing = lost ? wait + DYING_MS + GHOST_MS / 2 : 0;
 
   for (const [uid, seen] of before.units) {
     const was = oldUnits.get(uid);
     const now = nowUnits.get(uid);
-    const foe = attackers.length > 0 ? foeOf(uid) : null;
+    const fight = fightOf(uid);
+    const hit = fight ? fight.start + HIT_AT : wait;
     if (now && was) {
       const el = unitEl(uid);
       if (!el) continue;
       const rect = placeOf(el);
       const lines = unitChanges(was, now);
-      slideFrom(el, seen.rect, rect);
-      if (foe) strike(el, rect, foe, lead);
-      onHit(() => {
-        float(rect, lines);
+      slideFrom(el, seen.rect, rect, closing);
+      if (fight?.foe) strike(el, seen.rect, fight.foe, fight.start);
+      const changes = ['.atk', '.hp'].map((badge) => holdNumber(el.querySelector<HTMLElement>(badge), seen.el.querySelector(badge)));
+      at(hit, () => {
+        changes.forEach((change) => change());
+        float(closing > hit ? seen.rect : rect, lines);
         if (lines.some((l) => l.kind === 'hurt')) once(el, 'fx-hit');
       });
       continue;
     }
-    // Gone: what it looked like fades where it stood.
-    const ghost = add('', 'fx-ghost', null, lead + GHOST_MS);
-    ghost.style.animationDelay = `${lead}ms`;
+    // Gone: what it looked like stays until it is hit, and fades where it stood.
+    const ghost = add('', 'fx-ghost', null, hit + DYING_MS + GHOST_MS);
+    ghost.style.animationDelay = `${hit + DYING_MS}ms`;
     const copy = seen.el.cloneNode(true) as HTMLElement;
     copy.removeAttribute('data-act');
     copy.style.opacity = '';
-    copy.classList.remove('target', 'aimed');
+    copy.classList.remove('target', 'aimed', 'fx-hit', 'fx-enter', 'fx-land');
+    copy.querySelector('.march')?.remove();
     ghost.append(copy);
     Object.assign(ghost.style, { left: `${seen.rect.left}px`, top: `${seen.rect.top}px`, width: `${seen.rect.width}px`, height: `${seen.rect.height}px` });
-    if (foe) strike(ghost, seen.rect, foe, lead);
+    if (!fight) continue;
+    if (fight.foe) strike(ghost, seen.rect, fight.foe, fight.start);
+    at(hit, () => {
+      const health = copy.querySelector<HTMLElement>('.hp');
+      if (health) Object.assign(health, { textContent: '0', className: 'hp hurt' });
+      once(copy, 'fx-hit');
+    });
   }
-  for (const uid of nowUnits.keys()) if (!oldUnits.has(uid)) once(unitEl(uid), 'fx-enter');
+  for (const uid of nowUnits.keys()) {
+    const el = oldUnits.has(uid) ? null : unitEl(uid);
+    if (!el) continue;
+    el.style.animationDelay = `${closing || (action.type === 'play' ? 0 : lead)}ms`;
+    once(el, 'fx-enter');
+  }
   if (held && action.type === 'play') settle(held, before, after, action, who);
   else if (held) fade(held);
   const target = 'target' in action ? action.target : undefined;
   if (target) {
-    const at = targetPlace(before, target);
-    onHit(() => at && add('', 'fx-burst', at, 650));
+    const aimedAt = targetPlace(before, target);
+    at(wait, () => aimedAt && add('', 'fx-burst', aimedAt, 650));
   }
   moveHand(before, after, action, who, me);
   const foe: PlayerId = me === 0 ? 1 : 0;
@@ -237,21 +277,24 @@ export function showAction(before: Before, after: GameState, action: Action, who
     const change = after.players[p].health - old.players[p].health;
     if (change === 0) continue;
     const el = heroEl(p);
-    onHit(() => {
-      float(el ? placeOf(el) : undefined, [{ text: signed(change), kind: change < 0 ? 'hurt' : 'heal' }]);
-      if (change < 0) once(el, 'fx-hit');
-    });
+    if (!el) continue;
+    const number = el.querySelector<HTMLElement>('.health');
+    if (number) number.textContent = `${Math.max(0, old.players[p].health)}`;
+    // Each fight takes its own share, and whatever else happened comes with the last.
+    let from = old.players[p].health;
+    const steps = [...fights.slice(0, -1).map((f, i) => ({ health: f.health[p], ms: fightAt(i) + HIT_AT })), { health: after.players[p].health, ms: wait }];
+    for (const { health, ms } of steps) {
+      const by = health - from;
+      from = health;
+      if (by === 0) continue;
+      at(ms, () => {
+        if (number) number.textContent = `${Math.max(0, health)}`;
+        float(placeOf(el), [{ text: signed(by), kind: by < 0 ? 'hurt' : 'heal' }]);
+        if (by < 0) shake(el);
+      });
+    }
   }
 
-  let banner: { title: string; face: string } | null = null;
-  if (who !== me && action.type === 'activate') {
-    const artifact = old.players[who].artifacts.find((a) => a.uid === action.artifact);
-    if (artifact) banner = { title: 'Opponent uses', face: artifact.cardId };
-  }
-  for (const p of [0, 1] as const) {
-    const trap = sprungTrap(old, after, p);
-    if (trap) banner = { title: p === me ? 'Your trap springs' : "Opponent's trap springs", face: trap };
-  }
   if (banner) {
     LAYER.querySelectorAll('.fx-banner, .fx-turn').forEach((el) => el.remove());
     add(`<span>${esc(banner.title)}</span>${cardFace(banner.face)}`, 'fx-banner', null, BANNER_MS);
@@ -268,7 +311,14 @@ export function showAction(before: Before, after: GameState, action: Action, who
     const sign = add(`<b>${title}</b>${usedLand ? `<small>${esc(land(side.landId).name)}</small>` : ''}`, 'fx-turn', null, FLOAT_MS);
     if (strip) Object.assign(sign.style, { top: `${strip.top}px`, height: `${strip.height}px` });
   }
-  return (banner ? BANNER_MS : 0) + (lead ? 500 : 0);
+  // What came of it isn't told before it has been seen.
+  const news = document.querySelector<HTMLElement>('.news');
+  if (news) news.style.animationDelay = `${wait}ms`;
+  // The result waits until the last blow has been seen.
+  const end = document.querySelector<HTMLElement>('.result');
+  if (end) end.style.animationDelay = `${wait + 900}ms`;
+  const turned = old.active !== after.active && old.phase !== 'mulligan';
+  return Math.max(wait > 0 ? wait + 700 : 0, closing, turned ? FLOAT_MS : 0);
 }
 
 export const clearFx = (): void => LAYER.replaceChildren();

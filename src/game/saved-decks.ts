@@ -1,7 +1,7 @@
 // Decks a player has built: which cards a hero may use, and the saved form of a deck. No DOM in here;
 // the UI does the reading and writing of storage.
 import { colorsOf, copyLimit, DECK_SIZE, landFits, MAX_COPIES } from './colors';
-import { card, CARDS, DECKS, HEROES, LANDS, PLAIN_LAND } from './content';
+import { card, CARDS, DECKS, HEROES, LANDS, PLAIN_LAND, currentHeroId } from './content';
 import type { CardDef, DeckDef, HeroDef, LandDef } from './types';
 
 /**
@@ -82,16 +82,17 @@ export function parseSavedDecks(text: string | null): DeckDef[] {
   const decks: DeckDef[] = [];
   for (const raw of saved.decks as unknown[]) {
     if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.heroId !== 'string' || !Array.isArray(raw.cards)) continue;
-    const heroDef = HEROES[raw.heroId];
+    const heroDef = HEROES[currentHeroId(raw.heroId)];
     if (!heroDef || !raw.id.startsWith(CUSTOM_PREFIX) || decks.some((d) => d.id === raw.id)) continue;
     const allowed = new Set(legalCards(heroDef).map((def) => def.id));
     const cards: DeckDef['cards'] = [];
     for (const entry of raw.cards as unknown[]) {
       if (!isRecord(entry) || typeof entry.id !== 'string' || !allowed.has(entry.id)) continue;
       const count = entry.count;
-      if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > copyLimit(CARDS[entry.id]!)) continue;
+      if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > MAX_COPIES) continue;
       if (cards.some((c) => c.id === entry.id)) continue;
-      cards.push({ id: entry.id, count });
+      // A card that has become legendary since keeps its one copy.
+      cards.push({ id: entry.id, count: Math.min(count, copyLimit(CARDS[entry.id]!)) });
     }
     const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, DECK_NAME_MAX) : `${heroDef.name} deck`;
     const ground = typeof raw.landId === 'string' ? LANDS[raw.landId] : undefined;

@@ -20,7 +20,8 @@ export function readBackup(text: string): { profile: Profile; decks: DeckDef[] }
     const bytes = Uint8Array.from(atob(code.slice(PREFIX.length)), (c) => c.charCodeAt(0));
     const { profile, decks } = JSON.parse(new TextDecoder().decode(bytes)) as { profile: string; decks: string };
     if (!isProfileSave(profile) || typeof decks !== 'string') return null;
-    return { profile: parseProfile(profile), decks: parseSavedDecks(decks) };
+    const built = parseSavedDecks(decks);
+    return { profile: parseProfile(profile, built.map((d) => d.heroId)), decks: built };
   } catch {
     return null;
   }

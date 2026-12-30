@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { abilityBreaks, colorBreaks, colorsOf, copyLimit, deckBreaks, maxUnitCost, MECHANIC_COLORS, statBudget } from './colors';
-import { CARDS, DECKS, HEROES, card, cardText, hero, abilityText } from './content';
-import { applyAction, blockersFor, canAttack, canPlay, canUsePower, costOf, createGame, DRAFT_OPTIONS, MAX_HAND, legalActions, powerTargets, decider, effectTargets, MAX_MANA, spendable } from './engine';
+import { CARDS, DECKS, HEROES, card, cardTerms, deckTerms, effectsText, hero, abilityText, splitTerms, termsIn } from './content';
+import { handBonus, applyAction, blockersFor, canAttack, canPlay, canUsePower, costOf, createGame, DRAFT_OPTIONS, MAX_HAND, legalActions, powerTargets, decider, effectTargets, MAX_MANA, spendable } from './engine';
 import {
+  CHEST_SHARDS,
+  CRAFT_COST,
+  DUPLICATE_SHARDS,
   MATCH_GOLD,
   PACK_PRICE,
   PACK_SIZE,
@@ -10,17 +13,21 @@ import {
   RARITIES,
   STARTER_DECKS,
   STARTING_GOLD,
+  WINS_PER_CHEST,
   canBuyPack,
+  canCraft,
   collectible,
   collectionProgress,
+  craftCard,
+  craftCost,
   newProfile,
+  openChest,
   openPack,
   ownedCount,
   ownsDeck,
   parseProfile,
   payMatch,
-  serializeProfile,
-} from './collection';
+  serializeProfile, canUnlock, freeHeroes, heroUnlocked, unlockHero } from './collection';
 import type { Profile } from './collection';
 import { SAVED_DECKS_VERSION, changeCount, deckSize, legalCards, newDeck, parseSavedDecks, serializeSavedDecks } from './saved-decks';
 import type { GameState, PlayerId, Unit } from './types';
@@ -90,8 +97,23 @@ describe('content', () => {
     const breaks = (count: number) => deckBreaks(hero('ember-warlord'), [{ id: 'kindling-hound', count }], card);
     expect(breaks(2).some((b) => b.includes('copies'))).toBe(false);
     expect(breaks(3)).toContain('kindling-hound has 3 copies, over 2');
-    expect(deckBreaks(hero('grove-keeper'), [{ id: 'kindling-hound', count: 1 }], card)).toContain('kindling-hound is not green');
-    expect(cardText(card('kindling-hound'))).toContain('A signature card of Ember Warlord.');
+    expect(deckBreaks(hero('sylvie'), [{ id: 'kindling-hound', count: 1 }], card)).toContain('kindling-hound is not green');
+    expect(deckTerms(card('kindling-hound')).map((t) => t.rule).join()).toContain('A card of Ember Warlord.');
+  });
+
+  it('finds every term in a rules text, each with its own meaning', () => {
+    const names = (text: string) => termsIn(text).map((t) => t.name);
+    expect(names("Give an enemy unit Can't Attack and Can't Block.")).toEqual(["Can't Attack", "Can't Block"]);
+    expect(names('Drain. Attack: Drain 2 from the enemy hero.')).toEqual(['Drain', 'Attack']);
+    expect(termsIn('Drain 2 from the enemy hero.')[0]!.rule).not.toBe(termsIn('Drain')[0]!.rule);
+    expect(names('Debut: Draft an upgrade for this unit.')).toEqual(['Debut', 'Draft an upgrade']);
+    expect(names('Set the attack of an enemy unit to 1.')).toEqual([]);
+    // A term is always written with a capital, so none is missed and none looks like a plain word.
+    const texts = [...Object.values(CARDS).map((def) => effectsText(def)), ...Object.values(HEROES).map((h) => abilityText(h.ability))];
+    for (const text of texts) {
+      expect(text).not.toMatch(/\b(stun|stunned|drain|mill|draft|transform|fights|counter)\b/);
+      expect(splitTerms(text).map((part) => part.text).join('')).toBe(text);
+    }
   });
 
   it('every card has what its type needs, and text that reads', () => {
@@ -103,8 +125,8 @@ describe('content', () => {
       for (const untargeted of [def.extra, def.onAttack, def.finale]) {
         if (untargeted) expect('target' in untargeted, def.id).toBe(false);
       }
-      expect(cardText(def), def.id).not.toContain('undefined');
-      if (def.type !== 'unit') expect(cardText(def), def.id).not.toBe('');
+      expect(effectsText(def) + JSON.stringify(cardTerms(def)), def.id).not.toContain('undefined');
+      if (def.type !== 'unit') expect(effectsText(def), def.id).not.toBe('');
     }
     for (const h of Object.values(HEROES)) {
       expect(abilityText(h.ability)).not.toContain('undefined');
@@ -226,6 +248,9 @@ describe('combat', () => {
     expect(decider(state)).toBe(foe);
     expect(() => applyAction(state, { type: 'end' })).toThrow();
     applyAction(state, { type: 'block', blocks: [{ blocker: wall.uid, attacker: a.uid }] });
+    expect(state.fights.map((f) => [f.attacker, f.blocker])).toEqual([[a.uid, wall.uid], [b.uid, null]]);
+    expect(state.fights.at(-1)!.health[foe]).toBe(state.players[foe].health);
+    expect(state.fights[0]!.health[foe]).toBeGreaterThan(state.players[foe].health);
     expect(state.phase).toBe('main');
     expect(state.players[foe].health).toBe(18);
     expect(state.players[state.active].board.map((u) => u.cardId)).toEqual(['cinder-imp']);
@@ -430,7 +455,7 @@ describe('effects', () => {
     applyAction(state, { type: 'activate', artifact: urn.uid });
     expect(player.hand).toEqual(['abyss-lord', 'wither', 'soul-reaper', 'blood-rite']);
     expect(player.graveyard).toEqual(['grave-rat']);
-    expect(cardText(card('ravenous-urn'))).toContain('Discard the cheapest unit in your hand: Draw a card.');
+    expect(effectsText(card('ravenous-urn'))).toContain('Discard the cheapest unit in your hand: Draw a card.');
   });
 
   it('uses an artifact once a turn until its charges run out', () => {
@@ -646,15 +671,7 @@ describe('hero passives', () => {
     expect(state.players[foe].health).toBe(20 - 1 - 1);
   });
 
-  it('green grows its expensive units, blue draws when a trap springs', () => {
-    const green = newGame(['green-growth', 'green-growth']);
-    play(green, 'ironbark-giant');
-    play(green, 'web-spinner');
-    expect(green.players[green.active].board.map((u) => [u.attack, u.health])).toEqual([
-      [6, 7],
-      [1, 3],
-    ]);
-
+  it('blue draws when a trap springs', () => {
     const blue = newGame(['blue-control', 'blue-control']);
     const owner = blue.active;
     blue.players[owner].traps = ['undertow'];
@@ -702,7 +719,7 @@ describe('hero abilities that are not passives', () => {
   function marksmanGame(): GameState {
     const state = newGame(['red-volley', 'green-growth']);
     state.players[state.active].heroId = 'ash-marksman';
-    state.players[foeOf(state)].heroId = 'grove-keeper';
+    state.players[foeOf(state)].heroId = 'sylvie';
     return state;
   }
 
@@ -756,23 +773,107 @@ describe('hero abilities that are not passives', () => {
     }
   });
 
-  it('a power that raises needs a unit in the graveyard and room on the board', () => {
+  it('a unit that comes back from the graveyard is stronger for good, and heals the hero', () => {
     const state = newGame(['black-barrow', 'red-rush']);
     const player = state.players[state.active];
     player.heroId = 'bone-speaker';
-    player.mana = MAX_MANA;
-    expect(canUsePower(state)).toBe(false);
+    player.health = 10;
     player.graveyard = ['grave-rat', 'barrow-giant'];
-    applyAction(state, { type: 'power' });
-    expect(player.board.map((u) => u.cardId)).toEqual(['barrow-giant']);
-    expect(player.graveyard).toEqual(['grave-rat']);
-    expect(canUsePower(state)).toBe(false); // once a turn
+    play(state, 'unearth');
+    const giant = card('barrow-giant');
+    expect(player.board).toMatchObject([{ cardId: 'barrow-giant', attack: giant.attack! + 1, health: giant.health! + 1, maxHealth: giant.health! + 1 }]);
+    expect(player.graveyard).not.toContain('barrow-giant');
+    expect(player.health).toBe(11);
     applyAction(state, { type: 'end' });
+    applyAction(state, { type: 'end' });
+    expect(player.board[0]!.attack).toBe(giant.attack! + 1);
+    // It keeps that when it dies, and gets it again the next time. A copy that never came back doesn't share it.
+    for (const times of [2, 3]) {
+      player.board.find((u) => u.cardId === 'barrow-giant')!.health = 0;
+      play(state, 'grave-rat'); // the dead are gathered after an action
+      expect(player.graveyard).toContain('barrow-giant');
+      play(state, 'unearth');
+      expect(player.board.find((u) => u.cardId === 'barrow-giant')).toMatchObject({ attack: giant.attack! + times, health: giant.health! + times });
+    }
+    player.board = [];
+    play(state, 'barrow-giant');
+    expect(player.board[0]!.attack).toBe(giant.attack);
+    // Sent back to the hand and played again, it is still as strong. So is one discarded from there and raised.
+    player.board = [];
+    const grown = addUnit(state, state.active, 'grave-rat');
+    grown.lasting = { attack: 2, health: 2 };
+    applyAction(state, { type: 'end' });
+    const foe = state.players[state.active];
+    foe.heroId = 'tide-seer';
+    const bounce = Object.values(CARDS).find((def) => def.type === 'spell' && def.effect?.type === 'bounce')!;
+    player.hand = ['grave-rat'];
+    play(state, bounce.id, grown);
+    expect(player.hand.filter((id) => id === 'grave-rat')).toHaveLength(2);
+    expect([handBonus(player, 0)?.attack, handBonus(player, 1)?.attack]).toEqual([2, undefined]);
     applyAction(state, { type: 'end' });
     player.mana = MAX_MANA;
-    expect(canUsePower(state)).toBe(true);
-    while (player.board.length < 5) addUnit(state, state.active, 'grave-rat');
-    expect(canUsePower(state)).toBe(false);
+    const rat = card('grave-rat');
+    applyAction(state, { type: 'play', handIndex: 0 });
+    expect(player.board.at(-1)).toMatchObject({ attack: rat.attack! + 2, health: rat.health! + 2 });
+    expect(handBonus(player, 0)).toBeUndefined();
+    // Relentless is a return too.
+    const brute = addUnit(state, state.active, 'undying-brute');
+    const health = player.health;
+    brute.health = 0;
+    play(state, 'grave-rat');
+    expect(brute).toMatchObject({ attack: card('undying-brute').attack! + 1, health: card('undying-brute').health! + 1 });
+    expect(player.health).toBe(health + 1);
+    // Not for a unit that never was in a graveyard.
+    play(state, 'grave-rat');
+    expect(player.board.at(-1)!.attack).toBe(card('grave-rat').attack);
+  });
+
+  it('a Finale that raises another unit never raises its own', () => {
+    expect(effectsText(card('abyss-lord'))).toBe('Finale: Summon the strongest other unit from your graveyard.');
+    const boardAfter = (graveyard: string[]) => {
+      const state = newGame(['black-barrow', 'red-rush']);
+      const player = state.players[state.active];
+      player.graveyard = graveyard;
+      play(state, 'abyss-lord');
+      player.board[0]!.health = 0;
+      play(state, 'grave-rat'); // the dead are gathered after an action
+      return { board: player.board.map((u) => u.cardId).sort(), graveyard: player.graveyard };
+    };
+    expect(boardAfter([])).toEqual({ board: ['grave-rat'], graveyard: ['abyss-lord'] });
+    expect(boardAfter(['soul-reaper', 'pall-bearer'])).toEqual({ board: ['grave-rat', 'soul-reaper'], graveyard: ['pall-bearer', 'abyss-lord'] });
+    // A second copy that was already there is another unit.
+    expect(boardAfter(['abyss-lord'])).toEqual({ board: ['abyss-lord', 'grave-rat'], graveyard: ['abyss-lord'] });
+  });
+
+  it('doubles the attack of a unit that says so when it leaves the graveyard, not when Relentless returns it', () => {
+    const def = card('bone-goliath');
+    expect(effectsText(def)).toBe('After this leaves your graveyard, double its attack.');
+    for (const [heroId, bonus] of [['grave-warden', 0], ['bone-speaker', 1]] as const) {
+      const state = newGame(['black-barrow', 'red-rush']);
+      const player = state.players[state.active];
+      player.heroId = heroId;
+      player.board = [];
+      const die = () => {
+        player.board.find((u) => u.cardId === def.id)!.health = 0;
+        play(state, 'grave-rat'); // the dead are gathered after an action
+      };
+      const it = () => player.board.find((u) => u.cardId === def.id);
+      play(state, def.id);
+      expect(it()).toMatchObject({ attack: 4, health: 2 });
+      // The hero's bonus comes with every return, Relentless included. The doubling comes only from the graveyard.
+      die();
+      expect(it()).toMatchObject({ attack: 4 + bonus, keywords: ['cantBlock'] });
+      die();
+      expect(it()).toBeUndefined();
+      play(state, 'unearth');
+      expect(it()).toMatchObject({ attack: (4 + bonus * 2) * 2, health: 2 + bonus * 2, keywords: ['relentless'] });
+      // The doubling is lost with the body; the hero's bonus isn't.
+      die();
+      expect(it()).toMatchObject({ attack: 4 + bonus * 3 });
+      die();
+      play(state, 'unearth');
+      expect(it()).toMatchObject({ attack: (4 + bonus * 4) * 2 });
+    }
   });
 
   it("negate does not answer a power, since it is not a card", () => {
@@ -975,16 +1076,94 @@ describe('collection and packs', () => {
     expect(() => openPack(profile, fixed(0.5))).toThrow();
   });
 
-  it('never repeats a finished card while its rarity has others, then pays gold', () => {
+  it('never repeats a finished card while its rarity has others, then pays shards', () => {
     const profile = newProfile();
     profile.gold = 1_000_000;
     for (let i = 0; i < 400; i++) openPack(profile, fixed((i % 97) / 97, (i % 89) / 89, (i % 83) / 83));
     for (const def of collectible()) expect(ownedCount(profile, def.id), def.id).toBe(copyLimit(def));
-    const gold = profile.gold;
+    const { gold, shards } = profile;
     const pack = openPack(profile, fixed(0.1, 0.5));
-    expect(pack.every((got) => got.duplicateGold > 0)).toBe(true);
-    expect(profile.gold).toBe(gold - PACK_PRICE + pack.reduce((n, got) => n + got.duplicateGold, 0));
+    expect(pack.every((got) => got.duplicateShards > 0)).toBe(true);
+    expect(profile.gold).toBe(gold - PACK_PRICE);
+    expect(profile.shards).toBe(shards + pack.reduce((n, got) => n + got.duplicateShards, 0));
     expect(collectionProgress(profile)).toEqual({ owned: collectible().length, total: collectible().length });
+  });
+
+  it('crafts a missing copy for shards, up to the copy limit', () => {
+    const profile = newProfile();
+    const legendary = collectible().find((def) => def.legendary && ownedCount(profile, def.id) === 0)!;
+    const plain = collectible().find((def) => def.rarity === 'rare' && ownedCount(profile, def.id) === 0)!;
+    profile.shards = CRAFT_COST.rare - 1;
+    expect(canCraft(profile, plain.id)).toBe(false);
+    expect(() => craftCard(profile, plain.id)).toThrow();
+    profile.shards = 2 * CRAFT_COST.rare + CRAFT_COST.epic + 7;
+    craftCard(profile, plain.id);
+    craftCard(profile, plain.id);
+    craftCard(profile, legendary.id);
+    expect([ownedCount(profile, plain.id), ownedCount(profile, legendary.id), profile.shards]).toEqual([2, 1, 7]);
+    profile.shards = 100_000;
+    for (const id of [plain.id, legendary.id, 'recruit', 'no-such-card']) {
+      expect(craftCost(profile, id), id).toBe(null);
+      expect(() => craftCard(profile, id), id).toThrow();
+    }
+  });
+
+  it('a card that has become legendary keeps one copy, and its second turns into shards', () => {
+    const old = JSON.stringify({ version: PROFILE_VERSION, gold: 1, shards: 5, owned: { 'abyss-lord': 2, spark: 2 } });
+    const profile = parseProfile(old);
+    expect(profile).toMatchObject({ shards: 5 + DUPLICATE_SHARDS.epic, owned: { 'abyss-lord': 1, spark: 2 } });
+    // Paid once: the save that follows holds one copy.
+    expect(parseProfile(serializeProfile(profile)).shards).toBe(profile.shards);
+    const deck = { ...DECKS['black-barrow']!, id: 'custom-1', cards: [{ id: 'abyss-lord', count: 2 }, { id: 'unearth', count: 2 }] };
+    expect(parseSavedDecks(serializeSavedDecks([deck]))[0]!.cards).toEqual([{ id: 'abyss-lord', count: 1 }, { id: 'unearth', count: 2 }]);
+  });
+
+  it('earns a chest every few wins, which wait to be opened', () => {
+    const profile = newProfile();
+    const tally = { unit: 0, spell: 0, trap: 0, artifact: 0, uses: 0, sprung: 0 };
+    const play = (result: 'win' | 'loss' | 'draw') => payMatch(profile, { result, colors: ['red'], tally }, 'easy', '2026-12-29').chestWins;
+    expect(() => openChest(profile, fixed(0.5))).toThrow();
+    for (let i = 1; i < WINS_PER_CHEST; i++) expect(play('win')).toBe(i);
+    expect([play('loss'), play('draw'), profile.chestWins, profile.chests]).toEqual([null, null, WINS_PER_CHEST - 1, 0]);
+    expect(play('win')).toBe(WINS_PER_CHEST);
+    expect([profile.chestWins, profile.chests]).toEqual([0, 1]);
+    for (let i = 0; i < WINS_PER_CHEST; i++) play('win');
+    expect(parseProfile(serializeProfile(profile))).toMatchObject({ chests: 2 });
+    const copies = collectionCopies(profile);
+    expect(openChest(profile, fixed(0.1, 0.5)).duplicateShards).toBe(0);
+    openChest(profile, fixed(0.1, 0.5));
+    expect([profile.chests, profile.shards, collectionCopies(profile)]).toEqual([0, 2 * CHEST_SHARDS, copies + 2]);
+  });
+
+  it('reads a profile from before shards and chests, keeping its heroes', () => {
+    const old = JSON.stringify({ version: 3, gold: 345, owned: { spark: 2 }, heroes: ['bone-speaker'], level: 'hard', goals: { day: '', list: [] } });
+    expect(parseProfile(old)).toMatchObject({ gold: 345, shards: 0, chestWins: 0, chests: 0, heroes: [...freeHeroes(), 'bone-speaker'] });
+    const odd = { version: PROFILE_VERSION, gold: 1, owned: {}, shards: -4, chestWins: 99, chests: 'two' };
+    expect(parseProfile(JSON.stringify(odd))).toMatchObject({ shards: 0, chestWins: WINS_PER_CHEST - 1, chests: 0 });
+  });
+
+  it('gives one simple hero of each color for free, and unlocks the others for gold', () => {
+    const free = freeHeroes().map((id) => hero(id));
+    expect(free.map((h) => h.faction).sort()).toEqual(['black', 'blue', 'green', 'red', 'white']);
+    for (const h of free) expect([h.secondFaction, h.ability.kind === 'power'], h.id).toEqual([undefined, false]);
+    const profile = newProfile();
+    profile.gold = hero('ash-marksman').price! - 1;
+    expect(canUnlock(profile, 'ash-marksman')).toBe(false);
+    expect(() => unlockHero(profile, 'ash-marksman')).toThrow();
+    profile.gold += 11;
+    unlockHero(profile, 'ash-marksman');
+    expect(profile.gold).toBe(10);
+    expect(heroUnlocked(parseProfile(serializeProfile(profile)), 'ash-marksman')).toBe(true);
+    profile.gold = 100_000;
+    for (const id of ['ash-marksman', 'ember-warlord', 'no-such-hero']) expect(canUnlock(profile, id), id).toBe(false);
+  });
+
+  it('keeps the heroes an older profile had built decks for', () => {
+    const old = JSON.stringify({ version: 2, gold: 345, owned: { spark: 2 }, level: 'hard', goals: { day: '', list: [] } });
+    expect(parseProfile(old).heroes).toEqual(freeHeroes());
+    expect(parseProfile(old, ['bone-speaker', 'tide-seer'])).toMatchObject({ gold: 345, owned: { spark: 2 }, level: 'hard', heroes: [...freeHeroes(), 'bone-speaker'] });
+    // From this version on, a deck alone unlocks nobody.
+    expect(parseProfile(serializeProfile(newProfile()), ['bone-speaker']).heroes).toEqual(freeHeroes());
   });
 
   it('pays for a match whatever the result, and reads a profile back', () => {

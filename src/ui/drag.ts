@@ -1,12 +1,14 @@
 // Picking things up with a finger or the mouse. What can be picked up, where it can go and what that does is the
 // match's business (matchGrab); this follows the pointer, carries the card, and draws the line while aiming.
+import { ARROW, leaving, pointArrow, reaching } from './arrow';
+import type { Point } from './arrow';
 import { LAYER, heldPlace, middleOf, pickUp, pose } from './motion';
 import type { Held } from './motion';
 import { placeOf, stageEl, toStage } from './stage';
 import type { Place } from './stage';
 
 export interface Grab {
-  /** What was picked up. */
+  /** What was picked up, or what the line starts from. */
   el: HTMLElement;
   /** Things on the screen it may be let go on. */
   targets: HTMLElement[];
@@ -49,20 +51,12 @@ function targetAt(targets: HTMLElement[], x: number, y: number): HTMLElement | n
   return best;
 }
 
-function drawLine(drag: Drag, from: { x: number; y: number }, to: { x: number; y: number }): void {
+function drawLine(drag: Drag, from: Point, to: Point): void {
   if (!drag.line) {
-    LAYER.insertAdjacentHTML('beforeend', '<svg class="fx-aim"><path class="edge"/><path class="shaft"/><path class="tip" d="M0-15 26 0 0 15 6 0Z"/></svg>');
+    LAYER.insertAdjacentHTML('beforeend', `<svg class="fx-aim arrow">${ARROW}</svg>`);
     drag.line = LAYER.lastElementChild as SVGSVGElement;
   }
-  // Bent so it arrives straight up or down, between the numbers on a unit's corners and not across them.
-  const bend = { x: to.x, y: (from.y + to.y) / 2 };
-  const angle = Math.atan2(to.y - bend.y, to.x - bend.x);
-  const neck = { x: to.x - Math.cos(angle) * 18, y: to.y - Math.sin(angle) * 18 };
-  const path = `M${from.x} ${from.y}Q${bend.x} ${bend.y} ${neck.x} ${neck.y}`;
-  const [edge, shaft, tip] = drag.line.children;
-  edge!.setAttribute('d', path);
-  shaft!.setAttribute('d', path);
-  tip!.setAttribute('transform', `translate(${neck.x} ${neck.y}) rotate(${(angle * 180) / Math.PI})`);
+  pointArrow(drag.line, from, to);
   drag.line.classList.toggle('on', drag.over !== null);
 }
 
@@ -95,9 +89,7 @@ export function wireDrag(grabAt: (el: HTMLElement) => Grab | null): void {
       // A hero is the whole bar to a finger, and the portrait to the eye.
       const goal = drag.over ? placeOf(drag.over.querySelector<HTMLElement>('.portrait') ?? drag.over) : null;
       const up = (goal ? middleOf(goal).y : at.y) < middleOf(source).y;
-      const start = { x: middleOf(source).x, y: up ? source.top : source.top + source.height };
-      const end = goal ? { x: middleOf(goal).x, y: up ? goal.top + goal.height + 22 : goal.top - 22 } : at;
-      drawLine(drag, start, end);
+      drawLine(drag, leaving(source, up), goal ? reaching(goal, up) : at);
     } else if (drag.line) {
       drag.line.remove();
       drag.line = null;

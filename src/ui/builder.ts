@@ -19,11 +19,10 @@ import { picture } from './art';
 import { arrange, listTap, newListView, renderGridCard, renderListControls } from './card-list';
 import type { ListView } from './card-list';
 import { renderCardSheet } from './card-view';
-import { colorClasses, esc } from './common';
+import { colorClasses, esc, marked } from './common';
+import { isUnlocked, priceTag } from './heroes';
 import { getProfile } from './profile';
-import { readStored, writeStored } from './storage';
-
-const STORAGE_KEY = 'card-game.decks';
+import { DECKS_KEY, readStored, writeStored } from './storage';
 
 /** Which cards the list shows: the ones the player owns, the ones in the deck, or the ones still to find. */
 type Tab = 'owned' | 'deck' | 'unowned';
@@ -40,9 +39,9 @@ interface EditScreen {
 type Screen = { kind: 'heroes' } | EditScreen;
 
 let screen: Screen | null = null;
-let decks: DeckDef[] = parseSavedDecks(readStored(STORAGE_KEY));
+let decks: DeckDef[] = parseSavedDecks(readStored(DECKS_KEY));
 
-const storeDecks = (): void => writeStored(STORAGE_KEY, serializeSavedDecks(decks));
+const storeDecks = (): void => writeStored(DECKS_KEY, serializeSavedDecks(decks));
 
 export const getDecks = (): DeckDef[] => decks;
 
@@ -57,9 +56,9 @@ export const builderOpen = (): boolean => screen !== null;
 
 const owned = (cardId: string): number => ownedCount(getProfile(), cardId);
 
-/** Whether the deck can be played: legal for its hero, and made only of cards the player owns. */
+/** Whether the deck can be played: its hero unlocked, legal for them, and made only of cards the player owns. */
 export const isPlayable = (deck: DeckDef): boolean =>
-  deckBreaks(hero(deck.heroId), deck.cards, card).length === 0 && ownsDeck(getProfile(), deck);
+  isUnlocked(deck.heroId) && deckBreaks(hero(deck.heroId), deck.cards, card).length === 0 && ownsDeck(getProfile(), deck);
 
 const copyDeck = (deck: DeckDef): DeckDef => ({ ...deck, cards: deck.cards.map((entry) => ({ ...entry })) });
 
@@ -78,8 +77,8 @@ function saveDraft(draft: DeckDef): void {
   storeDecks();
 }
 
-/** The decks a player can take into a match now: their own finished ones, then the ready-made ones. */
-export const playableDecks = (): DeckDef[] => [...decks.filter(isPlayable), ...Object.values(DECKS)];
+/** The decks a player can take into a match now: their own finished ones, then the ready-made ones of unlocked heroes. */
+export const playableDecks = (): DeckDef[] => [...decks.filter(isPlayable), ...Object.values(DECKS).filter((d) => isUnlocked(d.heroId))];
 
 /** A deck as a wide tile with its hero's picture. */
 function renderTile(d: DeckDef, act: string, status: string, classes = ''): string {
@@ -99,6 +98,7 @@ export function renderDecks(): string {
     })
     .join('');
   const ready = Object.values(DECKS)
+    .filter((d) => isUnlocked(d.heroId))
     .map((d) => renderTile(d, 'choose-deck', d.blurb))
     .join('');
   return `<section class="screen">
@@ -111,14 +111,17 @@ export function renderDecks(): string {
 }
 
 function renderHeroes(): string {
+  // Locked ones after the ones that can be used.
   const heroes = Object.values(HEROES)
+    .sort((a, b) => Number(isUnlocked(b.id)) - Number(isUnlocked(a.id)))
     .map((h) => {
+      const locked = !isUnlocked(h.id);
       const pool = legalCards(h);
       const have = pool.filter((def) => owned(def.id) > 0).length;
-      return `<button class="tile tall ${colorClasses(h)}" data-act="b-hero" data-hero="${h.id}">
+      return `<button class="tile tall ${colorClasses(h)} ${locked ? 'locked' : ''}" data-act="${locked ? 'hero-locked' : 'b-hero'}" data-hero="${h.id}">
         <span class="tile-art">${picture('heroes', h.id)}</span>
-        <span class="tile-text"><b>${esc(h.name)}</b><small>${h.health} health · you own ${have} of ${pool.length} cards</small>
-          <span><strong>${esc(h.ability.name)}.</strong> ${esc(abilityText(h.ability))}</span></span>
+        <span class="tile-text"><b>${esc(h.name)}</b><small>${locked ? `Locked ${priceTag(h)}` : `${h.health} health · you own ${have} of ${pool.length} cards`}</small>
+          <span><strong>${esc(h.ability.name)}.</strong> ${marked(abilityText(h.ability))}</span></span>
       </button>`;
     })
     .join('');
@@ -198,10 +201,10 @@ function renderEdit(state: EditScreen): string {
     </header>
     <div class="scroll" data-scroll="builder">
       <div class="panel deck-info">
-        <p><strong>${esc(h.ability.name)}.</strong> ${esc(abilityText(h.ability))}</p>
+        <p><strong>${esc(h.ability.name)}.</strong> ${marked(abilityText(h.ability))}</p>
         ${renderCurve(draft)}
         <div class="segments slim lands">${lands}</div>
-        <p>${esc(landText(land(draft.landId)))}</p>
+        <p>${marked(landText(land(draft.landId)))}</p>
       </div>
       <div class="screen-tools sticky"><div class="segments">${tabs}</div>${renderListControls(state.view, colorsOf(h))}</div>
       <div class="grid">${cells}</div>${cells ? '' : `<p class="empty-note">${EMPTY_TAB[state.tab]}</p>`}

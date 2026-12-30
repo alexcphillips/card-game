@@ -2,30 +2,40 @@
 // redrawn from the game state after every action, and taps are read from data-act.
 import { AI_STYLES, LEVEL_NAMES, chooseAction } from '../game/ai';
 import type { Level } from '../game/ai';
+import { WINS_PER_CHEST } from '../game/collection';
 import type { MatchPay } from '../game/collection';
 import { colorsOf } from '../game/colors';
-import { DECKS, HARD_DECKS, KEYWORD_NAMES, KEYWORD_RULES, STUN_RULE, abilityText, card, cardText, effectsText, hero, land, landText, upgrade, upgradeText } from '../game/content';
+import { DECKS, HARD_DECKS, KEYWORD_NAMES, STUNNED, abilityText, card, cardTerms, effectsText, hero, keywordTerm, land, landText, termsIn, upgrade, upgradeText } from '../game/content';
 import {
-  activateTargets, applyAction, blockersFor, canActivate, canAttack, canPlay, canUsePower, cloneState, costOf, createGame, decider, legalActions,
+  activateTargets, applyAction, blockersFor, canActivate, canAttack, canPlay, canUsePower, cloneState, costOf, createGame, decider, handBonus, legalActions,
   playTargets, powerTargets, reserved, sameTarget, spendable, unitAttack,
 } from '../game/engine';
+import type { Term } from '../game/content';
+import type { FromRoom, RoomEvent, ToRoom } from '../online/protocol';
+import { TURN_MS } from '../online/protocol';
 import { parseMatch, serializeMatch } from '../game/saved-match';
-import type { Action, Artifact, DeckDef, GameState, PlayerId, Target, Unit } from '../game/types';
+import type { Action, Artifact, DeckDef, Draft, GameState, LogEntry, PlayerId, Target, Unit } from '../game/types';
 import { picture, ui } from './art';
-import { cardFace, typeLine } from './card-view';
-import { colorClasses, esc } from './common';
+import { cardFace } from './card-view';
+import { colorClasses, esc, marked, termRows } from './common';
+import { ARROW, leaving, pointArrow, reaching } from './arrow';
 import type { Grab } from './drag';
 import { clearFx, lookBefore, pilePlace, showAction } from './fx';
+import type { Before } from './fx';
+import { openRoom } from './online';
+import type { Line } from './online';
 import { REVEAL_MS, fade, putBack, reveal } from './motion';
 import type { Held } from './motion';
-import { getProfile, rewardMatch } from './profile';
-import { placeOf } from './stage';
-import { readStored, writeStored } from './storage';
+import { chestBar, getProfile, rewardMatch } from './profile';
+import { placeOf, stageEl } from './stage';
+import type { Place } from './stage';
+import { MATCH_KEY, readStored, writeStored } from './storage';
 
 const ME: PlayerId = 0;
 const AI: PlayerId = 1;
-const AI_STEP_MS = 700;
-const MATCH_KEY = 'card-game.match';
+/** A pause before each thing the opponent does, so the last one can be taken in. */
+const AI_STEP_MS = 1100;
+const NEWS_KEPT = 2;
 
 type Selection =
   | { kind: 'hand'; index: number }
@@ -34,6 +44,7 @@ type Selection =
   | { kind: 'artifact'; uid: number }
   | { kind: 'inspect'; uid: number }
   | { kind: 'ability'; player: PlayerId }
+  | { kind: 'kept'; player: PlayerId }
   | { kind: 'land'; player: PlayerId };
 
 let game: GameState | null = null;
@@ -53,12 +64,37 @@ const blockPick = new Map<number, number>();
 /** My unit waiting to be given an attacker to block. */
 let blockFrom: number | null = null;
 const mulliganPick = new Set<number>();
+/** What just happened, told in the middle of the table until the player does something. */
+let news: LogEntry[] = [];
 
+/** A match against a friend, which the server plays: this screen sends what the player does and shows what comes back. */
+interface FriendMatch {
+  id: string;
+  foe: string;
+  line: Line<ToRoom>;
+  /** Whether this device and the friend's are connected. */
+  up: boolean;
+  here: boolean;
+  /** When whoever must act runs out of time, by this device's clock. */
+  ends: number;
+  /** What the player did, until the server answers. `held` is a card still in the air. */
+  sent: { held: Held | null } | null;
+  /** What happened and hasn't been shown yet, each with when its clock ends. */
+  queue: (RoomEvent & { ends: number })[];
+  /** Puts down the friend's card that is being shown. */
+  landing: (() => void) | null;
+}
+let friend: FriendMatch | null = null;
+export const friendMatchId = (): string | null => friend?.id ?? null;
+const foeName = (): string => friend?.foe ?? 'Opponent';
 
 /** Redraws the screen; set once by main.ts. */
 let redraw: () => void = () => undefined;
 export const onRedraw = (fn: () => void): void => {
-  redraw = fn;
+  redraw = () => {
+    fn();
+    drawLinks();
+  };
 };
 
 export const matchIsOn = (): boolean => game !== null;
@@ -73,6 +109,7 @@ function clearPicks(): void {
   blockPick.clear();
   blockFrom = null;
   mulliganPick.clear();
+  news = [];
 }
 
 export function startMatch(myDeck: string | DeckDef): void {
@@ -97,16 +134,21 @@ function enterMatch(): void {
 
 /** Keeps the match in progress, so closing the page doesn't lose it. A finished one is not kept: it has been paid. */
 function saveMatch(): void {
+  // The server keeps a match against a friend.
+  if (friend) return;
   writeStored(MATCH_KEY, game && game.winner === null ? serializeMatch({ state: game, level }) : null);
 }
 
 function leaveMatch(): void {
   clearTimeout(aiTimer);
+  const wasFriend = friend !== null;
+  friend?.line.close();
+  friend = null;
   game = null;
   menuOpen = confirmConcede = false;
   clearPicks();
   clearFx();
-  saveMatch();
+  if (!wasFriend) saveMatch();
 }
 
 const wholeCard = (id: string): string => `<div class="card ${colorClasses(card(id))}">${cardFace(card(id))}</div>`;
@@ -118,18 +160,26 @@ const wholeCard = (id: string): string => `<div class="card ${colorClasses(card(
 function step(action: Action, who: PlayerId, held: Held | null = null): void {
   if (!game) return;
   const before = lookBefore(cloneState(game));
+  const last = game.log.at(-1);
   applyAction(game, action);
+  const busy = showStep(before, game.log.slice(last ? game.log.lastIndexOf(last) + 1 : 0), action, who, held);
+  if (game.winner === null && decider(game) === AI) scheduleAi(Math.max(busy, AI_STEP_MS));
+}
+
+/** Shows an action that is now in `game`. Returns how long that takes. */
+function showStep(before: Before, log: LogEntry[], action: Action, who: PlayerId, held: Held | null): number {
   if (who === ME) clearPicks();
+  // The player knows what they did themselves; what came of it is news.
+  news = [...news, ...log.filter((e) => (e.player === ME ? who === AI : !e.secret))].slice(-NEWS_KEPT);
   // Pay before the save is cleared, so a match can't end unpaid.
   payIfOver();
   saveMatch();
   redraw();
-  const busy = showAction(before, game, action, who, ME, wholeCard, held);
-  if (game.winner === null && decider(game) === AI) scheduleAi(Math.max(busy, AI_STEP_MS));
+  return showAction(before, game!, action, who, ME, wholeCard, held);
 }
 
 function payIfOver(): void {
-  if (!game || game.winner === null || reward) return;
+  if (friend || !game || game.winner === null || reward) return;
   const player = game.players[ME];
   const result = game.winner === 'draw' ? 'draw' : game.winner === ME ? 'win' : 'loss';
   reward = rewardMatch({ result, colors: colorsOf(hero(player.heroId)), tally: player.tally }, level);
@@ -146,14 +196,135 @@ function scheduleAi(wait = AI_STEP_MS): void {
     const played = action.type === 'play' ? game.players[AI].hand[action.handIndex] : undefined;
     // A trap being set is a secret, so nothing is held up.
     if (played === undefined || card(played).type === 'trap') return step(action, AI);
-    const held = reveal(wholeCard(played), pilePlace(AI, 'hand') ?? { left: 0, top: 0, width: 40, height: 40 });
+    const held = reveal(wholeCard(played), `${foeName()} plays`, pilePlace(AI, 'hand') ?? { left: 0, top: 0, width: 40, height: 40 });
     aiTimer = setTimeout(() => step(action, AI, held), REVEAL_MS);
   }, wait);
 }
 
 function act(action: Action, held: Held | null = null): void {
-  step(action, ME, held);
+  if (!friend) return step(action, ME, held);
+  // One thing at a time. With no connection nothing is done, and the screen says so.
+  if (!friend.sent && friend.line.send({ type: 'act', action })) {
+    friend.sent = { held };
+    return;
+  }
+  if (held) fade(held);
+  redraw();
 }
+
+/** Opens the match with this id and shows it, from the start or from wherever it is by now. */
+export function joinFriendMatch(id: string): void {
+  if (friend?.id === id) return;
+  clearTimeout(aiTimer);
+  friend?.line.close();
+  const line = openRoom(id, (message) => friend?.id === id && hearRoom(message), (up) => {
+    if (friend?.id !== id || friend.up === up) return;
+    friend.up = up;
+    if (game) redraw();
+  });
+  friend = { id, foe: '', line, up: true, here: true, ends: 0, sent: null, queue: [], landing: null };
+}
+
+/** Lets go of what was sent, which may still hold a card in the air. */
+function answered(): Held | null {
+  const held = friend!.sent?.held ?? null;
+  friend!.sent = null;
+  return held;
+}
+
+function hearRoom(message: FromRoom): void {
+  const now = friend!;
+  switch (message.type) {
+    case 'state': {
+      clearTimeout(aiTimer);
+      aiTimer = undefined;
+      now.queue = [];
+      now.landing = null;
+      const held = answered();
+      if (held) fade(held);
+      const first = now.foe === '';
+      Object.assign(now, { foe: message.foe, here: message.here, ends: Date.now() + message.left });
+      game = message.view;
+      if (first) {
+        reward = null;
+        menuOpen = confirmConcede = false;
+        clearFx();
+      }
+      // The opening hand's picks last until the hands are settled.
+      if (first || game.phase !== 'mulligan') clearPicks();
+      return redraw();
+    }
+    case 'event':
+      now.queue.push({ ...message, ends: Date.now() + message.left });
+      // What the player did themselves is shown at once, not after what is still moving.
+      if (message.who === ME && now.queue.length === 1) {
+        clearTimeout(aiTimer);
+        aiTimer = undefined;
+        // A card still being turned over is put down first.
+        const first = now.landing;
+        now.landing = null;
+        first?.();
+        clearTimeout(aiTimer);
+        aiTimer = undefined;
+      }
+      return showNext();
+    case 'here':
+      now.here = message.here;
+      return game ? redraw() : undefined;
+    case 'refused': {
+      const held = answered();
+      if (held) fade(held);
+      return redraw();
+    }
+    case 'old-page':
+      return location.reload();
+    case 'gone':
+      leaveMatch();
+      return redraw();
+  }
+}
+
+/** Shows what the friend did, one thing after another, at the pace the computer plays. */
+function showNext(): void {
+  if (!friend || !game || aiTimer !== undefined) return;
+  const next = friend.queue.shift();
+  if (!next) return;
+  const then = (ms: number, what: () => void): void => {
+    aiTimer = setTimeout(() => {
+      aiTimer = undefined;
+      what();
+    }, ms);
+  };
+  const show = (held: Held | null): void => {
+    const before = lookBefore(cloneState(game!));
+    game = next.view;
+    friend!.ends = next.ends;
+    const busy = showStep(before, next.news, next.action, next.who, held);
+    then(next.who === ME ? busy : Math.max(busy, AI_STEP_MS), showNext);
+  };
+  if (next.who === ME) return show(answered());
+  if (next.action.type !== 'play' || next.cardId === undefined) return show(null);
+  // The card was unknown until now.
+  game.players[AI].hand[next.action.handIndex] = next.cardId;
+  const held = reveal(wholeCard(next.cardId), `${foeName()} plays`, pilePlace(AI, 'hand') ?? { left: 0, top: 0, width: 40, height: 40 });
+  const land = (): void => {
+    if (friend) friend.landing = null;
+    show(held);
+  };
+  friend.landing = land;
+  then(REVEAL_MS, land);
+}
+
+const secondsLeft = (): number => Math.min(TURN_MS / 1000, Math.max(0, Math.ceil((friend!.ends - Date.now()) / 1000)));
+/** The seconds left, against a friend. Kept up to date without a redraw, which would end a drag. */
+const renderClock = (): string => (friend && game?.winner === null ? `<span class="clock ${secondsLeft() <= 10 ? 'low' : ''}" role="timer">${secondsLeft()}</span>` : '');
+setInterval(() => {
+  const clock = friend && document.querySelector('.clock');
+  if (!clock) return;
+  const text = `${secondsLeft()}`;
+  if (clock.textContent !== text) clock.textContent = text;
+  clock.classList.toggle('low', secondsLeft() <= 10);
+}, 200);
 
 function findUnit(uid: number): { unit: Unit; owner: PlayerId } | null {
   if (!game) return null;
@@ -188,6 +359,31 @@ function setBlock(blocker: number, attacker: number): void {
   blockFrom = null;
 }
 
+/**
+ * Draws a line from each of my blockers to its attacker. The lines are measured from the units, so they are drawn after
+ * the screen is, and again when it changes size.
+ */
+function drawLinks(): void {
+  document.querySelector('.links')?.remove();
+  const table = document.querySelector<HTMLElement>('.table');
+  if (!table || !myBlock() || blockPick.size === 0) return;
+  const lines = [...blockPick.keys()].map((uid) => `<g class="arrow" data-act="link" data-uid="${uid}"><path class="grip"/>${ARROW}</g>`).join('');
+  table.insertAdjacentHTML('beforeend', `<svg class="links" aria-hidden="true">${lines}</svg>`);
+  const { left, top } = placeOf(table);
+  const inTable = (uid: number): Place => {
+    const p = placeOf(targetEl({ kind: 'unit', uid })!);
+    return { ...p, left: p.left - left, top: p.top - top };
+  };
+  for (const [blocker, attacker] of blockPick) {
+    const line = table.querySelector(`.links [data-uid="${blocker}"]`)!;
+    // A blocker stands a step forward, with its keywords on its top edge: the line starts above both.
+    const from = leaving(inTable(blocker), true);
+    from.y -= targetEl({ kind: 'unit', uid: blocker })!.querySelector('.unit-keys') ? 16 : 8;
+    line.querySelector('.grip')!.setAttribute('d', pointArrow(line, from, reaching(inTable(attacker), true)));
+  }
+}
+new ResizeObserver(drawLinks).observe(stageEl);
+
 const targetEl = (t: Target): HTMLElement | null =>
   document.querySelector(t.kind === 'hero' ? `.hero[data-p="${t.player}"]` : `${t.kind === 'unit' ? '.unit' : '.relic:not(.land)'}[data-uid="${t.uid}"]`);
 
@@ -196,10 +392,9 @@ const targetEl = (t: Target): HTMLElement | null =>
  * redrawn until it ends, so where it may go is marked on the elements themselves.
  */
 export function matchGrab(from: HTMLElement): Grab | null {
-  // The panel about a card lies over the hand, so dragging it drags the card.
-  const el = from.closest('.inspect-text, .say') ? document.querySelector<HTMLElement>('.hand .selected') : from.closest<HTMLElement>('[data-act]');
+  const el = from.closest<HTMLElement>('[data-act]');
   const table = document.querySelector<HTMLElement>('.table');
-  if (!game || !el || !table || menuOpen) return null;
+  if (!game || !el || !table || menuOpen || friend?.sent) return null;
   const { act: what, i, uid } = el.dataset;
   const top = (selector: string): number => placeOf(document.querySelector<HTMLElement>(selector)!).top;
   const again = `[data-act="${what}"]${i !== undefined ? `[data-i="${i}"]` : `[data-uid="${uid}"]`}`;
@@ -210,8 +405,7 @@ export function matchGrab(from: HTMLElement): Grab | null {
     putBack(held, at, at && placeOf(at));
   };
   const mark = (targets: HTMLElement[]): HTMLElement[] => {
-    // Hidden and not removed: a touch that began on it would be lost with it.
-    document.querySelector('.inspect')?.classList.add('away');
+    document.querySelector('.info')?.remove();
     document.querySelectorAll('.target').forEach((t) => t.classList.remove('target'));
     targets.forEach((t) => t.classList.add('target'));
     table.classList.toggle('is-aiming', targets.length > 0);
@@ -243,7 +437,7 @@ export function matchGrab(from: HTMLElement): Grab | null {
       el, line, lifts: true, aims: false, targets: [],
       drop: (_, out, held) => {
         if (out && playable) return act({ type: 'play', handIndex: index }, held);
-        // Dragged out but not playable: it stays chosen, so the panel says why.
+        // Dragged out but not playable: it stays chosen, so the info box says why.
         if (!out) selection = null;
         back(held);
       },
@@ -269,7 +463,9 @@ export function matchGrab(from: HTMLElement): Grab | null {
     selection = { kind: 'ability', player: ME };
     return currentTargets().length > 0 ? aimed(false, Infinity) : null;
   }
-  const mine = what === 'unit' ? game.players[ME].board.find((u) => u.uid === Number(uid)) : undefined;
+  // A block is moved by any part of it: the blocker, the line, or the attacker's end of the line.
+  const holder = what === 'unit' && myBlock() ? [...blockPick].find(([, attacker]) => attacker === Number(uid))?.[0] : undefined;
+  const mine = what === 'unit' || what === 'link' ? game.players[ME].board.find((u) => u.uid === (holder ?? Number(uid))) : undefined;
   if (!mine) return null;
   if (myMain() && canAttack(game, mine)) {
     selection = null;
@@ -290,9 +486,11 @@ export function matchGrab(from: HTMLElement): Grab | null {
     selection = null;
     blockFrom = null;
     const targets = mark(attackers.map((a) => targetEl({ kind: 'unit', uid: a })).filter((t) => t !== null));
+    // The line being moved is the one under the finger now.
+    document.querySelector(`.links [data-uid="${mine.uid}"]`)?.remove();
     return {
       // A line, so both units and their numbers stay in view while choosing.
-      el, targets, line: Infinity, lifts: false, aims: true,
+      el: targetEl({ kind: 'unit', uid: mine.uid })!, targets, line: Infinity, lifts: false, aims: true,
       drop: (over) => {
         blockPick.delete(mine.uid);
         if (over) setBlock(mine.uid, Number(over.dataset.uid));
@@ -346,6 +544,7 @@ export function resumeMatch(): boolean {
  * cards are played by dragging. A keyboard can't drag, so there a second press plays it.
  */
 export function matchTap(data: DOMStringMap, keyboard = false): void {
+  news = [];
   switch (data.act) {
     case 'again':
       leaveMatch();
@@ -358,7 +557,11 @@ export function matchTap(data: DOMStringMap, keyboard = false): void {
       confirmConcede = true;
       break;
     case 'concede-yes':
-      leaveMatch();
+      if (friend) {
+        // The server ends it for both, and its answer shows the result.
+        friend.line.send({ type: 'concede' });
+        menuOpen = confirmConcede = false;
+      } else leaveMatch();
       break;
     case 'mull': {
       const i = Number(data.i);
@@ -417,6 +620,9 @@ export function matchTap(data: DOMStringMap, keyboard = false): void {
     case 'ability':
       selection = { kind: 'ability', player: Number(data.p) as PlayerId };
       break;
+    case 'kept':
+      selection = { kind: 'kept', player: Number(data.p) as PlayerId };
+      break;
     case 'land':
       selection = { kind: 'land', player: Number(data.p) as PlayerId };
       break;
@@ -444,54 +650,53 @@ function renderMulligan(): string {
   const mine = hero(g.players[ME].heroId);
   const side = (h: typeof foe, who: string): string => `<div class="versus-side ${colorClasses(h)}"><span class="portrait">${picture('heroes', h.id)}</span><b>${esc(h.name)}</b><small>${who}</small></div>`;
   return `<div class="opening">
-    <div class="versus">${side(mine, 'You')}<strong>vs</strong>${side(foe, `${LEVEL_NAMES[level]} opponent`)}</div>
+    <div class="versus">${side(mine, 'You')}<strong>vs</strong>${side(foe, friend ? friend.foe : `${LEVEL_NAMES[level]} opponent`)}</div>
     <h1>Your opening hand</h1>
     <p class="level-note">You go ${g.active === ME ? 'first' : 'second, with one spare mana'}. Tap any card to replace it.</p>
+    ${renderClock()}
     <div class="opening-cards">${cards}</div>
     <button class="btn primary wide" data-act="mull-go">${n === 0 ? 'Keep all' : `Replace ${n}`}</button>
   </div>`;
 }
 
 const isTarget = (targets: Target[], target: Target): boolean => targets.some((t) => sameTarget(t, target));
-const letter = (i: number): string => String.fromCharCode(65 + i);
+/** The arrows on a unit that attacks, pointing where it is going. */
+const MARCH = '<svg class="march" viewBox="0 0 44 32" aria-hidden="true"><path d="M5 30 22 22 39 30"/><path d="M5 20 22 12 39 20"/><path d="M5 10 22 2 39 10"/></svg>';
 
 function renderUnit(unit: Unit, owner: PlayerId, targets: Target[]): string {
   const g = game!;
   const def = card(unit.cardId);
   const classes = ['unit', colorClasses(def)];
-  let badge = '';
-  const attackIndex = g.combat?.attackers.indexOf(unit.uid) ?? -1;
+  const blocked = [...blockPick.values()].includes(unit.uid);
+  const attacks = attackPick.has(unit.uid) || (g.combat?.attackers.includes(unit.uid) ?? false);
   if (isTarget(targets, { kind: 'unit', uid: unit.uid })) classes.push('target');
   if (owner === ME && myMain() && canAttack(g, unit)) classes.push('ready');
-  if (attackPick.has(unit.uid)) {
-    classes.push('picked');
-    badge = ui('play');
-  }
-  if (attackIndex >= 0) {
+  if (attackPick.has(unit.uid) || blockPick.has(unit.uid)) classes.push('picked');
+  if (g.combat?.attackers.includes(unit.uid)) {
     classes.push('attacking');
-    badge = letter(attackIndex);
     if (blockFrom !== null && blockersFor(g, unit.uid).some((u) => u.uid === blockFrom)) classes.push('target');
-  }
-  if (blockPick.has(unit.uid)) {
-    classes.push('picked');
-    badge = `▸${letter(g.combat?.attackers.indexOf(blockPick.get(unit.uid)!) ?? 0)}`;
   }
   if (blockFrom === unit.uid) classes.push('selected');
   if (unit.stunTurns > 0) classes.push('stunned');
   if (selection?.kind === 'inspect' && selection.uid === unit.uid) classes.push('looked');
-  const marks = unit.keywords.map((k) => picture('keywords', k)).join('') + (unit.stunTurns > 0 ? ui('stunned') : '');
+  const terms = unit.keywords.map((k) => ({ k, term: keywordTerm(k) }));
+  const marks = terms.filter(({ term }) => term.group !== 'status').map(({ k, term }) => `<i class="t-${term.group}">${picture('keywords', k)}</i>`).join('');
+  // Something wrong with a unit is written out: it changes what the unit can do right now.
+  const wrong = [...(unit.stunTurns > 0 ? [STUNNED] : []), ...terms.map(({ term }) => term).filter((term) => term.group === 'status')];
+  const statuses = wrong.map((term) => `<span>${esc(term.name)}</span>`).join('');
   const attack = unitAttack(unit);
-  const words = [...unit.keywords.map((k) => KEYWORD_NAMES[k]), unit.stunTurns > 0 ? 'Stunned' : ''].filter(Boolean).join(', ');
+  const words = [...unit.keywords.map((k) => KEYWORD_NAMES[k]), unit.stunTurns > 0 ? 'Stunned' : '', attacks ? (blocked ? 'attacking, blocked' : 'attacking') : '', blockPick.has(unit.uid) ? `blocking ${card(findUnit(blockPick.get(unit.uid)!)!.unit.cardId).name}` : ''].filter(Boolean).join(', ');
   return `<button class="${classes.join(' ')}" data-act="unit" data-uid="${unit.uid}" aria-label="${esc(def.name)}, ${attack} attack, ${unit.health} health${words ? `, ${words}` : ''}">
     <span class="art">${picture('cards', def.id)}</span>
-    ${badge ? `<span class="badge">${badge}</span>` : ''}
+    ${attacks && !blocked ? MARCH : ''}
     ${marks ? `<span class="unit-keys">${marks}</span>` : ''}
+    ${statuses ? `<span class="unit-status">${statuses}</span>` : ''}
     <b class="atk ${attack > (def.attack ?? 0) ? 'up' : attack < (def.attack ?? 0) ? 'down' : ''}">${attack}</b>
     <b class="hp ${unit.health < unit.maxHealth ? 'hurt' : unit.maxHealth > (def.health ?? 1) ? 'up' : ''}">${unit.health}</b>
   </button>`;
 }
 
-/** What a player has besides units, in a row by their portrait: the hero's power, the land, artifacts, and my set traps. */
+/** What a player has besides units, in a row by their portrait: the hero's power, an upgrade kept for their next unit, the land, artifacts, and my set traps. */
 function renderRelics(owner: PlayerId, targets: Target[]): string {
   const g = game!;
   const { ability, id: heroId } = hero(g.players[owner].heroId);
@@ -500,6 +705,8 @@ function renderRelics(owner: PlayerId, targets: Target[]): string {
     ability.kind === 'power'
       ? `<button class="relic power ${owner === ME && myMain() && canUsePower(g) ? 'ready' : ''} ${powerOn ? 'selected' : ''}" data-act="ability" data-p="${owner}" aria-label="${esc(ability.name)}, ${ability.cost} mana">${picture('powers', heroId)}<b class="power-cost">${ability.cost}</b></button>`
       : '';
+  const keptId = g.players[owner].keptUpgrade;
+  const kept = keptId === undefined ? '' : `<button class="relic kept ${upgrade(keptId).faction} ${selection?.kind === 'kept' && selection.player === owner ? 'selected' : ''}" data-act="kept" data-p="${owner}" aria-label="${esc(upgrade(keptId).name)}, for the next unit">${picture('upgrades', keptId)}</button>`;
   // The opponent's set traps are secret, so only mine are here.
   const traps = (owner === ME ? g.players[ME].traps : [])
     .map((id, index) => `<button class="relic trap ${selection?.kind === 'trap' && selection.index === index ? 'selected' : ''}" data-act="trap" data-i="${index}" data-card="${id}" aria-label="${esc(card(id).name)}, set">${picture('cards', id)}</button>`)
@@ -518,7 +725,7 @@ function renderRelics(owner: PlayerId, targets: Target[]): string {
       return `<button class="${classes.join(' ')}" data-act="artifact" data-uid="${a.uid}" aria-label="${esc(def.name)}, ${a.charges} left">${picture('cards', def.id)}<b>${a.charges}</b></button>`;
     })
     .join('');
-  return `<div class="relics">${power}${landChip}${chips}${traps}</div>`;
+  return `<div class="relics">${power}${kept}${landChip}${chips}${traps}</div>`;
 }
 
 function renderBoard(owner: PlayerId, targets: Target[]): string {
@@ -532,7 +739,20 @@ function onlyEnd(): boolean {
   return myMain() && !g.players[ME].board.some((u) => canAttack(g, u)) && legalActions(g).every((a) => a.type === 'end');
 }
 
+/** What the main button does while something with a use of its own is selected. */
+function ownAction(): { act: string; label: string } | null {
+  const g = game!;
+  if (selection?.kind === 'draft' && myDraft()) return { act: 'take', label: 'Take' };
+  if (!myMain() || currentTargets().length > 0) return null;
+  if (selection?.kind === 'trap') return { act: 'disarm', label: 'Disarm' };
+  if (selection?.kind === 'artifact' && canActivate(g, selection.uid)) return { act: 'use', label: 'Use' };
+  if (selection?.kind === 'ability' && selection.player === ME && canUsePower(g)) return { act: 'usepower', label: 'Use' };
+  return null;
+}
+
 function renderGo(): string {
+  const own = ownAction();
+  if (own) return `<button class="end ready fight" data-act="${own.act}">${own.label}</button>`;
   if (myBlock()) return `<button class="end ready fight" data-act="go">${blockPick.size > 0 ? `Block ${blockPick.size}` : 'No block'}</button>`;
   if (myMain() && attackPick.size > 0) return `<button class="end ready fight" data-act="go">Attack ${attackPick.size}</button>`;
   if (myMain()) return `<button class="end ready ${onlyEnd() ? 'last' : ''}" data-act="go">End turn</button>`;
@@ -572,6 +792,9 @@ function renderHero(owner: PlayerId, targets: Target[]): string {
   </div>`;
 }
 
+/** Where along its bottom edge a card grows from when it is read, so the ones at the ends stay on the screen. */
+const growFrom = (i: number, count: number): string => `${count > 1 ? Math.round((i / (count - 1)) * 100) : 50}%`;
+
 /** The cards at the bottom: the hand as a fan, or what a draft offers in its place. */
 function renderHand(): string {
   const g = game!;
@@ -579,9 +802,9 @@ function renderHand(): string {
   if (myDraft() && g.draft) {
     const { kind, options } = g.draft;
     const offers = options.map((id, index) => {
-      if (kind === 'card') return `<button class="card playable ${colorClasses(card(id))} ${drafted(index)}" data-act="draft" data-i="${index}">${cardFace(card(id), costOf(g.players[ME], id))}</button>`;
+      if (kind === 'card') return `<button class="card playable ${colorClasses(card(id))} ${drafted(index)}" style="--grow:${growFrom(index, options.length)}" data-act="draft" data-i="${index}">${cardFace(card(id), costOf(g.players[ME], id))}</button>`;
       const def = upgrade(id);
-      return `<button class="card playable upgrade ${def.faction} ${drafted(index)}" data-act="draft" data-i="${index}"><span class="face-in">
+      return `<button class="card playable upgrade ${def.faction} ${drafted(index)}" style="--grow:${growFrom(index, options.length)}" data-act="draft" data-i="${index}"><span class="face-in">
         <span class="art">${picture('upgrades', id)}</span><span class="card-name">${esc(def.name)}</span><span class="card-text"><span>${esc(upgradeText(def))}</span></span><span class="type-tag">Upgrade</span></span></button>`;
     });
     return `<div class="hand offers">${offers.join('')}</div>`;
@@ -593,110 +816,129 @@ function renderHand(): string {
   const middle = (all.length - 1) / 2;
   const fan = all.map(({ id, index, cost, on, look }, i) => {
     const def = card(id);
-    return `<button class="card ${colorClasses(def)} ${look} ${on ? 'selected' : ''}" style="--tilt:${((i - middle) * 2.4).toFixed(1)}deg;--drop:${(Math.abs(i - middle) ** 2 * 1.3).toFixed(1)}px" data-act="hand" data-i="${index}" data-card="${id}" aria-label="${esc(def.name)}, ${cost} mana">${cardFace(def, cost)}</button>`;
+    return `<button class="card ${colorClasses(def)} ${look} ${on ? 'selected' : ''}" style="--tilt:${((i - middle) * 2.4).toFixed(1)}deg;--drop:${(Math.abs(i - middle) ** 2 * 1.3).toFixed(1)}px;--grow:${growFrom(i, all.length)}" data-act="hand" data-i="${index}" data-card="${id}" aria-label="${esc(def.name)}, ${cost} mana">${cardFace(def, cost, handBonus(player, index))}</button>`;
   });
   return `<div class="hand" style="--n:${all.length}">${fan.join('')}</div>`;
 }
 
-/** A unit's rules text with what has been done to it: stun and lost keywords. */
-function unitNotes(unit: Unit): string {
-  const def = card(unit.cardId);
-  // The unit's keywords as they are now (it may have gained or lost some), then what the card does.
-  const notes = [...unit.keywords.map((k) => KEYWORD_RULES[k]), effectsText(def)];
-  if (unit.stunTurns > 0) notes.push(`Stunned. ${STUN_RULE}`);
-  return notes.filter(Boolean).join(' ') || 'No abilities.';
-}
-
 /** The unit an upgrade is being picked for. A trap may have killed it since. */
-function draftedUnitName(uid: number): string {
+function draftedUnitName({ unit: uid, cardId }: Extract<Draft, { kind: 'upgrade' }>): string {
+  if (cardId !== undefined) {
+    const def = card(cardId);
+    return `${def.name} (${def.attack}/${def.health}), now in your hand`;
+  }
+  if (uid === null) return 'the next unit you play';
   const found = findUnit(uid);
   return found ? card(found.unit.cardId).name : 'the lost unit';
 }
 
-/** What is selected, in words, with the button that acts on it. Nothing when nothing is selected. */
-function renderInspect(targets: Target[]): string {
+interface Info {
+  /** Only for what has no name on the table. A card in the hand is read off the card itself. */
+  title?: string;
+  text?: string;
+  terms: Term[];
+  /** What to do with it, or why it can't be used. */
+  hint?: string;
+}
+
+function selectedInfo(targets: Target[]): Info | null {
   const g = game!;
-  let title = '';
-  /** The line under the title. */
-  let kind = '';
-  let body = '';
-  let action = '';
   const sel = selection;
-  const shown = sel?.kind === 'hand' ? g.players[ME].hand[sel.index] : sel?.kind === 'draft' && g.draft?.kind === 'card' ? g.draft.options[sel.index] : undefined;
-  if (sel?.kind === 'draft' && g.draft?.kind === 'upgrade' && g.draft.options[sel.index] !== undefined) {
-    const def = upgrade(g.draft.options[sel.index]!);
-    title = def.name;
-    kind = 'Upgrade';
-    body = `${draftedUnitName(g.draft.unit)} gets ${upgradeText(def)}.${(def.keywords ?? []).map((k) => ` ${KEYWORD_RULES[k]}`).join('')}`;
-    action = '<button class="btn primary" data-act="take">Take</button>';
-  } else if (sel?.kind === 'land') {
-    const ground = land(g.players[sel.player].landId);
-    title = ground.name;
-    kind = sel.player === ME ? 'Your land' : "Opponent's land";
-    body = landText(ground);
-  } else if ((sel?.kind === 'hand' || sel?.kind === 'draft') && shown !== undefined) {
-    const def = card(shown);
-    const cost = costOf(g.players[ME], def.id);
-    title = def.name;
-    kind = `${cost} mana${cost < def.cost ? ` (was ${def.cost})` : ''} · ${typeLine(def)}`;
-    body = cardText(def) || 'No abilities.';
-    if (sel.kind === 'draft') action = '<button class="btn primary" data-act="take">Take</button>';
-    else if (!myMain()) action = '<span class="say">Not now</span>';
-    else if (!canPlay(g, sel.index)) {
-      const why = cost > spendable(g.players[ME]) ? 'Not enough mana' : def.type === 'unit' || def.type === 'artifact' ? 'No room' : 'Nothing for it to do';
-      action = `<span class="say">${why}</span>`;
-    } else if (targets.length > 0) action = '<span class="say go">Drag to a target, or tap one</span>';
-    else action = `<span class="say go">Drag up to ${def.type === 'trap' ? 'set' : 'play'}</span>`;
-  } else if (sel?.kind === 'trap' && g.players[ME].traps[sel.index] !== undefined) {
-    const def = card(g.players[ME].traps[sel.index]!);
-    title = def.name;
-    kind = `Your set trap · holding ${def.cost} mana`;
-    body = cardText(def);
-    if (myMain()) action = '<button class="btn primary" data-act="disarm">Disarm</button>';
-  } else if (sel?.kind === 'artifact') {
-    const mine = g.players[ME].artifacts.find((a) => a.uid === sel.uid);
-    const artifact = mine ?? g.players[AI].artifacts.find((a) => a.uid === sel.uid);
-    if (artifact) {
-      const def = card(artifact.cardId);
-      title = def.name;
-      kind = `Artifact · ${artifact.charges} ${artifact.charges === 1 ? 'charge' : 'charges'} left`;
-      body = cardText(def);
-      if (mine && myMain() && canActivate(g, mine.uid)) {
-        action = targets.length > 0 ? '<span class="say go">Tap a target</span>' : '<button class="btn primary" data-act="use">Use</button>';
-      } else if (mine?.used) action = '<span class="say">Used this turn</span>';
+  if (!sel) return null;
+  const me = g.players[ME];
+  switch (sel.kind) {
+    case 'hand': {
+      const id = me.hand[sel.index];
+      if (id === undefined) return null;
+      const def = card(id);
+      let hint = '';
+      if (myMain() && !canPlay(g, sel.index)) hint = costOf(me, id) > spendable(me) ? 'Not enough mana' : def.type === 'unit' || def.type === 'artifact' ? 'No room for it' : 'Nothing for it to do';
+      else if (targets.length > 0) hint = 'Drag to a target, or tap one';
+      else if (myMain() && g.turn <= HINT_TURNS) hint = `Drag up to ${def.type === 'trap' ? 'set' : 'play'}`;
+      const gained = (handBonus(me, sel.index)?.keywords ?? []).filter((k) => !def.keywords?.includes(k));
+      return { terms: [...gained.map(keywordTerm), ...cardTerms(def)], hint };
     }
-  } else if (sel?.kind === 'inspect' && findUnit(sel.uid)) {
-    const { unit } = findUnit(sel.uid)!;
-    title = card(unit.cardId).name;
-    kind = `${unitAttack(unit)} attack · ${unit.health} health`;
-    body = unitNotes(unit);
-  } else if (sel?.kind === 'ability') {
-    const owner = hero(g.players[sel.player].heroId);
-    title = owner.ability.name;
-    kind = `${owner.name} · ${owner.ability.kind === 'power' ? `power, ${owner.ability.cost} mana` : owner.ability.kind === 'opening' ? 'opening' : 'passive'}`;
-    body = abilityText(owner.ability);
-    if (owner.ability.kind === 'power' && sel.player === ME) {
-      if (myMain() && canUsePower(g)) {
-        action = targets.length > 0 ? '<span class="say go">Tap a target</span>' : '<button class="btn primary" data-act="usepower">Use</button>';
-      } else if (g.players[ME].powerUsed) action = `<span class="say">Used this ${owner.ability.oncePerGame ? 'game' : 'turn'}</span>`;
-      else if (myMain()) action = '<span class="say">Not enough mana</span>';
+    case 'draft': {
+      const id = g.draft?.options[sel.index];
+      if (id === undefined) return null;
+      return { terms: g.draft!.kind === 'card' ? cardTerms(card(id)) : (upgrade(id).keywords ?? []).map(keywordTerm) };
+    }
+    case 'trap': {
+      const id = me.traps[sel.index];
+      if (id === undefined) return null;
+      const def = card(id);
+      const text = effectsText(def);
+      return { title: def.name, text, terms: termsIn(text), hint: `Set, holding ${def.cost} mana` };
+    }
+    case 'artifact': {
+      const mine = me.artifacts.find((a) => a.uid === sel.uid);
+      const artifact = mine ?? g.players[AI].artifacts.find((a) => a.uid === sel.uid);
+      if (!artifact) return null;
+      const text = effectsText(card(artifact.cardId), true);
+      return { title: card(artifact.cardId).name, text, terms: termsIn(text), hint: targets.length > 0 ? 'Tap a target' : mine?.used ? 'Used this turn' : '' };
+    }
+    case 'inspect': {
+      const found = findUnit(sel.uid);
+      if (!found) return null;
+      const { unit } = found;
+      const text = effectsText(card(unit.cardId), true);
+      const terms = [...(unit.stunTurns > 0 ? [STUNNED] : []), ...unit.keywords.map(keywordTerm), ...termsIn(text)];
+      const hint = blockFrom === unit.uid ? 'Now tap the attacker to block' : '';
+      if (!text && terms.length === 0) {
+        // A unit just picked to fight, with nothing to tell about it.
+        if (hint || attackPick.has(unit.uid) || blockPick.has(unit.uid)) return hint ? { terms, hint } : null;
+        return { title: card(unit.cardId).name, text: 'No abilities.', terms };
+      }
+      return { title: card(unit.cardId).name, text, terms, hint };
+    }
+    case 'land': {
+      const ground = land(g.players[sel.player].landId);
+      const text = landText(ground);
+      return { title: ground.name, text, terms: termsIn(text) };
+    }
+    case 'kept': {
+      const id = g.players[sel.player].keptUpgrade;
+      if (id === undefined) return null;
+      const def = upgrade(id);
+      return { title: def.name, text: `The next unit ${sel.player === ME ? 'you play' : `${foeName()} plays`} gets ${upgradeText(def)}.`, terms: (def.keywords ?? []).map(keywordTerm) };
+    }
+    case 'ability': {
+      const { ability } = hero(g.players[sel.player].heroId);
+      const text = abilityText(ability);
+      let hint = '';
+      if (targets.length > 0) hint = 'Tap a target';
+      else if (ability.kind === 'power' && sel.player === ME && myMain() && !canUsePower(g)) {
+        hint = me.powerUsed ? `Used this ${ability.oncePerGame ? 'game' : 'turn'}` : ability.cost > spendable(me) ? 'Not enough mana' : me.keptUpgrade !== undefined && ability.effect.type === 'upgradeNext' ? 'Play a unit to use the upgrade you have' : 'Nothing for it to do';
+      }
+      return { title: ability.name, text, terms: termsIn(text), hint };
     }
   }
+}
 
-  if (!title) return '';
-  // While aiming, the panel shrinks to a strip so every target stays in view.
-  const aiming = targets.length > 0;
-  return `<div class="inspect ${aiming ? 'aiming' : ''}"><div class="inspect-text"><b>${esc(title)}</b><small>${esc(kind)}</small>${aiming ? '' : `<p>${esc(body)}</p>`}</div>${action}</div>`;
+/**
+ * What the selected thing's keywords and statuses mean, a row each, in the gap between the two sides. It never takes
+ * a tap, and never lies over the hand or a unit's numbers. Nothing when there is nothing to explain.
+ */
+function renderInfo(targets: Target[]): string {
+  const info = selectedInfo(targets);
+  if (!info || !(info.title || info.terms.length > 0 || info.hint)) return '';
+  const { title, text, terms, hint } = info;
+  const head = title ? `<p><b>${esc(title)}</b> ${marked(text ?? '')}</p>` : '';
+  return `<div class="info"><div class="info-in">${head}${termRows(terms)}${hint ? `<p class="hint">${esc(hint)}</p>` : ''}</div></div>`;
 }
 
 /** How many turns of a match still explain the basic moves. */
 const HINT_TURNS = 6;
 
+/** The last things that happened, in the middle of the table. */
+const renderNews = (): string =>
+  news.map((e) => `<span class="${e.player === ME ? 'me' : ''}"><b>${e.player === ME ? 'You' : esc(foeName())}</b> ${esc(e.text)}</span>`).join('');
+
 /** What the player has to decide, in the middle of the table. Nothing when the table says it already. */
 function promptText(): string {
   const g = game!;
-  if (myDraft()) return g.draft?.kind === 'upgrade' ? `Pick an upgrade for ${draftedUnitName(g.draft.unit)}` : 'Pick a card to add to your hand';
-  if (myBlock()) return blockFrom !== null ? 'Now tap the attacker to block' : 'Drag units onto attackers to block';
+  if (myDraft()) return g.draft?.kind === 'upgrade' ? `Pick an upgrade for ${draftedUnitName(g.draft)}` : 'Pick a card to add to your hand';
+  if (myBlock()) return blockPick.size > 0 ? '' : 'Drag units onto attackers to block';
   if (!myMain() || g.turn > HINT_TURNS || attackPick.size > 0) return '';
   if (g.players[ME].hand.some((_, i) => canPlay(g, i))) return 'Drag a card up to play it';
   return g.players[ME].board.some((u) => canAttack(g, u)) ? 'Drag units up to attack' : '';
@@ -706,9 +948,11 @@ function renderResult(): string {
   if (!game || game.winner === null) return '';
   const [text, look] = game.winner === 'draw' ? ['Draw', 'draw'] : game.winner === ME ? ['Victory', 'win'] : ['Defeat', 'loss'];
   const goals = (reward?.goals ?? []).map((goal) => `<p class="reward">${ui('check')}<span>${esc(goal.text)}</span><b>${ui('gold')}+${goal.gold}</b></p>`).join('');
+  const wins = reward?.chestWins ?? null;
+  const chest = wins === null ? '' : `<p class="reward chest">${ui('chest')}<span>${wins === WINS_PER_CHEST ? 'Chest earned' : 'Next chest'}</span>${chestBar(wins)}</p>`;
   return `<div class="result ${look}"><div class="result-in">
     <span class="medal">${ui(look === 'win' ? 'trophy' : look === 'loss' ? 'defeat' : 'draw')}</span><h1>${text}</h1>
-    <p class="reward">${ui('play')}<span>Match played</span><b>${ui('gold')}+${reward?.gold ?? 0}</b></p>${goals}
+    ${friend ? `<p class="level-note">Against ${esc(friend.foe)}</p>` : `<p class="reward">${ui('play')}<span>Match played</span><b>${ui('gold')}+${reward?.gold ?? 0}</b></p>${goals}${chest}`}
     <button class="btn primary wide" data-act="again">Continue</button></div></div>`;
 }
 
@@ -717,30 +961,34 @@ function renderMenu(): string {
   // The opponent's secret plays are left out here too.
   const lines = game.log
     .filter((entry) => entry.player === ME || !entry.secret)
-    .map((entry) => `<span class="${entry.player === ME ? 'me' : ''}">${entry.player === ME ? 'You' : 'Opponent'} ${esc(entry.text)}.</span>`)
+    .map((entry) => `<span class="${entry.player === ME ? 'me' : ''}">${entry.player === ME ? 'You' : esc(foeName())} ${esc(entry.text)}.</span>`)
     .reverse()
     .join('');
   const concede = confirmConcede
-    ? '<button class="btn danger" data-act="concede-yes">Give up? No gold or goals</button>'
+    ? `<button class="btn danger" data-act="concede-yes">Give up?${friend ? '' : ' No gold or goals'}</button>`
     : '<button class="btn" data-act="concede">Concede</button>';
-  return `<div class="menu-sheet"><header class="screen-head"><h1>Match log</h1><span class="level-note">${LEVEL_NAMES[level]} opponent</span></header><div class="menu-log">${lines}</div>
+  return `<div class="menu-sheet"><header class="screen-head"><h1>Match log</h1><span class="level-note">${friend ? esc(friend.foe) : `${LEVEL_NAMES[level]} opponent`}</span></header><div class="menu-log">${lines}</div>
     <div class="screen-foot">${concede}<button class="btn primary grow" data-act="menu">Back to the match</button></div></div>`;
 }
 
 export function renderMatch(): string {
   if (!game) return '';
-  if (game.phase === 'mulligan') return decider(game) === ME ? renderMulligan() : '<div class="opening"><p class="level-note">Opponent is choosing cards…</p></div>';
+  if (game.phase === 'mulligan') return decider(game) === ME ? renderMulligan() : `<div class="opening"><p class="level-note">${esc(foeName())} is choosing cards…</p>${renderClock()}</div>`;
   const targets = currentTargets();
   const field = (owner: PlayerId): string => `<div class="field ${owner === ME ? 'near' : 'far'} ${colorClasses(hero(game!.players[owner].heroId))}"></div>`;
+  const info = renderInfo(targets);
+  // One thing at a time: what is being read, then a decision that has to be made, then the news, then a hint.
+  const told = !myBlock() && !myDraft() && news.length > 0;
+  const lost = !friend ? '' : !friend.up ? 'Reconnecting…' : friend.here ? '' : `${friend.foe} lost the connection`;
+  const middle = info || (lost && game.winner === null ? `<p>${esc(lost)}</p>` : '') || (told ? `<div class="news">${renderNews()}</div>` : `<p>${esc(promptText())}</p>`);
   return `<div class="table ${targets.length > 0 ? 'is-aiming' : ''}">
     ${field(AI)}${field(ME)}
     ${renderHero(AI, targets)}
     ${renderBoard(AI, targets)}
-    <div class="middle"><p>${esc(promptText())}</p>${renderGo()}</div>
+    <div class="middle">${middle}${renderGo()}${renderClock()}</div>
     ${renderBoard(ME, targets)}
     ${renderHero(ME, targets)}
     ${renderHand()}
-    ${renderInspect(targets)}
     ${renderMenu()}
     ${renderResult()}
   </div>`;

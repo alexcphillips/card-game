@@ -32,6 +32,8 @@ export type Effect =
   | { type: 'weakenUnits'; attack: number }
   /** A lasting change to the unit whose Debut or Attack this is. */
   | { type: 'buffSelf'; attack: number; health: number }
+  /** Spends all the mana the player has left; the unit whose Debut this is gets this much for each, lasting. */
+  | { type: 'spendAll'; attack: number; health: number }
   /** A lasting change to every other unit the player has on the board: stats and keywords. */
   | { type: 'buffAll'; attack: number; health: number; keywords?: Keyword[] }
   /** Attack bonus to every unit the player has, gone at the end of the turn. */
@@ -53,8 +55,8 @@ export type Effect =
   | { type: 'fight'; target: 'enemyUnit' }
   | { type: 'summon'; cardId: string; count: number }
   | { type: 'addCard'; cardId: string; count: number }
-  /** Summons the strongest unit in your graveyard. */
-  | { type: 'raise' }
+  /** Summons the strongest unit in your graveyard. With `other`, from a Finale, never the unit whose Finale it is. */
+  | { type: 'raise'; other?: boolean }
   /** Destroys one of your own units, then does something. `then` never takes a target. */
   | { type: 'sacrifice'; target: 'friendlyUnit'; then: Effect }
   /** Puts the cheapest unit in your hand into your graveyard, then does something. `then` never takes a target. */
@@ -74,6 +76,10 @@ export type Effect =
   | { type: 'upgrade'; target: 'friendlyUnit' }
   /** The same for the unit whose Debut this is. */
   | { type: 'upgradeSelf' }
+  /** The same, kept for the next unit the player plays from their hand. Does nothing while one is kept already. */
+  | { type: 'upgradeNext' }
+  /** Puts the next unit in the deck into the hand, then offers three upgrades for it. The upgrade waits on the card. */
+  | { type: 'drawUpgraded' }
   /** Destroys every unit on both sides with at least this much attack. */
   | { type: 'destroyAll'; minAttack: number }
   /** A lasting change to every unit on both sides. */
@@ -89,9 +95,11 @@ export type Effect =
 
 /**
  * When a unit in play does something by itself. spell and unit: after its owner plays one (another unit, not
- * itself). draw: after its owner draws a card. turnStart and turnEnd: in its owner's turn.
+ * itself). draw: after its owner draws a card. mana: after its owner gains
+ * mana for good from anything but the land, once for each. upgrade: after a unit of
+ * its owner's gets an upgrade, on the board (itself too) or in the hand. turnStart and turnEnd: in its owner's turn.
  */
-export type TriggerEvent = 'spell' | 'unit' | 'draw' | 'turnStart' | 'turnEnd';
+export type TriggerEvent = 'spell' | 'unit' | 'draw' | 'mana' | 'upgrade' | 'turnStart' | 'turnEnd';
 
 /** A small lasting bonus a unit can be given. */
 export interface UpgradeDef {
@@ -129,7 +137,7 @@ export type TrapRule =
   | { when: 'friendlyDeath'; do: 'revive' };
 
 /** What sort of creature a unit is, for cards that care. */
-export type UnitKind = 'beast';
+export type UnitKind = 'beast' | 'zombie' | 'elf-soldier';
 
 export type CardType = 'unit' | 'spell' | 'trap' | 'artifact';
 
@@ -157,6 +165,8 @@ export interface CardDef {
   onAttack?: Effect;
   /** A unit's Finale: what happens when it is destroyed. It never takes a target. */
   finale?: Effect;
+  /** What changes on a unit each time it comes back from the graveyard, after its hero's bonus. It is lost when the unit dies. */
+  onReturn?: { timesAttack: number };
   trap?: TrapRule;
   kind?: UnitKind;
   /** What a unit does by itself while it is in play. The effect never takes a target. */
@@ -179,10 +189,13 @@ export interface CardDef {
 /** A hero's one ability: a standing passive, something that happens before the game starts, or a power the player uses. */
 export type Ability = { name: string } & (
   | { kind: 'attackBurn'; amount: number }
-  | { kind: 'bigUnitBuff'; minCost: number; attack: number; health: number }
+  /** For each mana gained for good by anything but the turn's own, which is the land's. */
+  | { kind: 'manaHeal'; amount: number }
   | { kind: 'trapDraw'; amount: number }
   | { kind: 'wideAttack'; units: number; attack: number }
   | { kind: 'deathDrain'; amount: number }
+  /** Each unit that comes back from a graveyard or by Relentless gets this on top of what it got before, and the hero heals. */
+  | { kind: 'returnBuff'; attack: number; health: number; heal: number }
   /** Every `every`th card of these types played in a turn costs less, and `effect` (which never takes a target) follows it. */
   | { kind: 'combo'; types: CardType[]; every: number; discount: number; effect?: Effect }
   /** Happens once, after the opening hands are settled and before the first turn. `effect` never takes a target. */
@@ -198,6 +211,8 @@ export interface HeroDef {
   /** A second color. A two-color card needs a hero with both; a two-color hero's deck may hold cards of either. */
   secondFaction?: Faction;
   health: number;
+  /** Gold to unlock the hero. One without a price is free from the start. */
+  price?: number;
   ability: Ability;
 }
 
@@ -224,6 +239,22 @@ export interface Unit {
   exhausted: boolean;
   /** How many more of its owner's turns must end before a stun wears off; 0 when not stunned. */
   stunTurns: number;
+  /** What it has gained for the rest of the game, already in its numbers. It is kept through death and in the hand. */
+  lasting?: Bonus;
+}
+
+export interface Bonus {
+  attack: number;
+  health: number;
+}
+
+/** A bonus for the rest of the game, waiting on a card that is not on the board. */
+export interface KeptBonus extends Bonus {
+  cardId: string;
+  zone: 'graveyard' | 'hand';
+  /** This is an upgrade drafted for a card in the hand. The unit gets it when played, and loses it as any upgrade is lost. */
+  upgrade?: string;
+  keywords?: Keyword[];
 }
 
 export interface Artifact {
@@ -256,6 +287,10 @@ export interface PlayerState {
   artifacts: Artifact[];
   /** Card ids of this player's units that have died, oldest first. Tokens are left out. */
   graveyard: string[];
+  /** The bonuses that cards in the graveyard and the hand keep. Copies of a card are alike, so a bonus is held by card id. The list is replaced, never changed. */
+  lasting?: KeptBonus[];
+  /** The upgrade kept for the next unit this player plays from their hand. It lies open on the table, so both players know it. */
+  keptUpgrade?: string;
   /** A once-a-turn hero passive has already happened this turn. */
   passiveUsed: boolean;
   /** The hero's power has been used: this turn, or this game for a once-a-game power. */
@@ -277,7 +312,16 @@ export interface LogEntry {
   secret: boolean;
 }
 
-export type Draft = { kind: 'card'; options: string[] } | { kind: 'upgrade'; options: string[]; unit: number };
+/** An upgrade with no unit is for the card in the hand that `cardId` names, or else is kept for the next unit the player plays. */
+export type Draft = { kind: 'card'; options: string[] } | { kind: 'upgrade'; options: string[]; unit: number | null; cardId?: string };
+
+export interface Fight {
+  attacker: number;
+  /** Null when the attacker got through to the hero. */
+  blocker: number | null;
+  /** Both heroes' health once it was over. */
+  health: [number, number];
+}
 
 export interface GameState {
   players: [PlayerState, PlayerState];
@@ -296,6 +340,10 @@ export interface GameState {
   /** The active player has attacked this turn; there is one attack a turn. */
   attacked: boolean;
   winner: PlayerId | 'draw' | null;
+  /** The fights of the last action, in the order they happened, so a screen can show them one at a time. */
+  fights: Fight[];
+  /** The traps that sprang in the last action, in order. */
+  sprung: { player: PlayerId; cardId: string }[];
   rng: number;
   nextUid: number;
   log: LogEntry[];
